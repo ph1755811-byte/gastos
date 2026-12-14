@@ -70,6 +70,23 @@ Para lançar com 2 toques, coloque o atalho como widget ou em Ajustes → Acessi
 
 Sem nada vencendo, não aparece aviso. Entram: contas vencidas, de hoje e de amanhã (suas e das obras) e as faturas dos seus cartões.
 
+## Open Finance (Meu Pluggy): lançamentos automáticos
+
+Cada pessoa faz uma vez, com as próprias contas:
+
+1. **meu.pluggy.ai**: crie a conta → **Conectar Minha Conta** → Nubank → autorize no app do Nubank → volte e conclua.
+2. **dashboard.pluggy.ai** (mesmo e-mail): crie uma **aplicação**. Ignore o aviso de "teste de 15 dias", que não vale para uso pessoal. Em **Conectar conta**, escolha **MeuPluggy**.
+3. Copie da aplicação o **Client ID** e o **Client Secret** (aba Aplicação) e o **ID da conexão** (Demo → Itens conectados).
+4. No app: **Mais → Open Finance → Conectar meu Open Finance**, cole os três dados e salve.
+5. Confira o vínculo "conta do banco → conta do app" e toque em **Sincronizar agora**.
+
+Como funciona:
+- O Client Secret fica criptografado no Supabase Vault. Ele não volta para o app e não vai para o GitHub.
+- O servidor busca as transações a cada 6 horas. O Meu Pluggy atualiza o banco 1 vez por dia.
+- Cada transação é conciliada com o que já existe (Apple Pay, contas agendadas, parcelas de orçamento) sem duplicar. O que não for reconhecido vai para **Conciliar**.
+- O saldo das contas é ajustado para o saldo real do banco.
+- A autorização vale 1 ano. Quando vencer, o app avisa, e basta repetir o passo 2 em "Conectar conta → MeuPluggy".
+
 ## 5. Conciliação com o extrato do Nubank
 
 No app do Nubank, exporte o **extrato da conta** ou a **fatura do cartão** em CSV. No app, vá em Mais → Importar.
