@@ -173,6 +173,7 @@ function txRow(t, extra = '') {
     t.status === 'a_conciliar' ? '<i class="b pend">a conciliar</i>' : '',
     t.external_id ? '<i class="b ok" title="Confirmado pelo banco">✓ banco</i>' : '',
     t.source === 'atalho' ? '<i class="b">⚡ Apple Pay</i>' : '',
+    t.source === 'openfinance' ? '<i class="b">🏦 Open Finance</i>' : '',
     t.private ? '<i class="b">🔒</i>' : '',
     t.project_id ? `<i class="b obra">🏗️ ${esc(projName(t.project_id) || 'obra')}</i>` : '',
     t.quote_id ? '<i class="b">📄 orçamento</i>' : '',
@@ -193,6 +194,7 @@ function render() {
   const v = $('#view'); if (!v) return;
   v.innerHTML = ({ inicio: viewInicio, lancamentos: viewLancamentos, conciliar: viewConciliar, agenda: viewAgenda, obras: viewObras, orcamentos: viewOrcamentos, mais: viewMais })[S.view]();
   if (S.view === 'inicio') notifyAlerts();
+  if (S.view === 'mais') safe(carregarOF);
 }
 
 function currentAlerts() { return L.spendingAlerts(scopeTx(), L.todayISO()); }
@@ -367,6 +369,7 @@ function viewMais() {
   const info = db.ingestInfo(S.me);
   return `<section class="card"><div class="row"><h3>Contas e cartões</h3><button class="small" data-action="account-new">+ Adicionar</button></div>
     <ul class="list">${S.accounts.filter(a => !a.archived).map(a => `<li data-action="account-edit" data-id="${a.id}"><span>${a.kind === 'cartao' ? '💳' : '🏦'} ${esc(a.name)} <small>· ${esc(memberName(a.owner_id))}</small></span><b>${a.kind === 'conta' ? money(balance(a)) : 'fatura'}</b></li>`).join('') || '<li class="muted">Nenhuma ainda.</li>'}</ul></section>
+  <section class="card"><h3>🏦 Open Finance (Meu Pluggy)</h3><div id="ofbox"><p class="small muted">Carregando…</p></div></section>
   <section class="card"><h3>Importar extrato ou fatura do Nubank</h3>
     <p class="small muted">No app do Nubank, exporte o extrato da conta ou a fatura do cartão em CSV. O app confere com o que já foi lançado e concilia sozinho.</p>
     <button class="primary" data-action="import">Importar arquivo CSV</button></section>
@@ -630,6 +633,62 @@ function quoteExtraForm(q) {
       category: q.category || L.categoriaDoItem(q.item), status: fd.pago ? 'conciliado' : 'previsto', source: 'orcamento', project_id: q.project_id || null, quote_id: q.id });
     if (fd.aditivo) await db.update('quotes', q.id, { total: L.round2(Number(q.total) + v) });
   });
+}
+
+
+// ================================================================ Open Finance (Meu Pluggy)
+async function carregarOF() {
+  const box = $('#ofbox'); if (!box) return;
+  const st = await db.pluggyStatus(); S.of = st;
+  if (!$('#ofbox')) return;
+  if (st.demo) { box.innerHTML = '<p class="small muted">Disponível na versão conectada (fora do modo demonstração).</p>'; return; }
+  if (!st.conectado) {
+    box.innerHTML = `<p class="small">Liga o seu Nubank ao app: Pix, débito, crédito e saldo entram sozinhos (atualização diária do Meu Pluggy; o app busca a cada 6 horas) e já chegam conciliados com o que estava agendado.</p>
+      <p class="small muted">Cada pessoa conecta só as próprias contas. É gratuito e somente leitura — ninguém consegue movimentar dinheiro por aqui.</p>
+      <button class="primary" data-action="of-config">Conectar meu Open Finance</button>`;
+    return;
+  }
+  const minhas = myAccounts();
+  const contas = st.accounts || [];
+  box.innerHTML = `<p class="small">✅ Conectado${st.last_sync_at ? ` · última busca ${new Date(st.last_sync_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : ' · ainda não sincronizado'}</p>
+    ${st.last_status ? `<p class="small muted">${esc(st.last_status)}</p>` : ''}
+    ${contas.length ? `<h3 class="sub">Contas do banco → contas do app</h3>${contas.map(c => `<label>${c.type === 'CREDIT' ? '💳' : '🏦'} ${esc(c.name || 'Conta')} ${c.number ? `<small>(${esc(String(c.number).slice(-6))})</small>` : ''}
+      <select data-ofmap="${esc(c.id)}"><option value="">— não importar —</option>${minhas.filter(a => a.kind === (c.type === 'CREDIT' ? 'cartao' : 'conta')).map(a => `<option value="${a.id}" ${(st.account_map || {})[c.id] === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>`).join('')}` : ''}
+    <button class="primary" data-action="of-sync">Sincronizar agora</button>
+    <div class="grid2 btns"><button data-action="of-config">Alterar chaves</button><button class="danger" data-action="of-del">Desconectar</button></div>`;
+  box.querySelectorAll('[data-ofmap]').forEach(sel => sel.addEventListener('change', () => safe(async () => {
+    const map = {}; box.querySelectorAll('[data-ofmap]').forEach(x => { if (x.value) map[x.dataset.ofmap] = x.value; });
+    await db.pluggySetMap(map); toast('Vínculo salvo');
+  })));
+}
+function ofForm() {
+  const st = S.of || {};
+  openModal(`<h2>Conectar Open Finance</h2>
+    <ol class="small passos">
+      <li>Em <b>meu.pluggy.ai</b>: crie a conta e toque em <b>Conectar Minha Conta</b> → Nubank (autorize no app do Nubank).</li>
+      <li>Em <b>dashboard.pluggy.ai</b> (mesmo e-mail): crie uma <b>aplicação</b>; em "Conectar conta" escolha <b>MeuPluggy</b>.</li>
+      <li>Na aplicação, copie o <b>Client ID</b> e o <b>Client Secret</b> (aba Aplicação) e o <b>ID da conexão</b> (em Demo → Itens conectados).</li>
+    </ol>
+    <form>
+      <label>Client ID<input name="cid" required autocomplete="off" value="${esc(st.client_id || '')}"></label>
+      <label>Client Secret<input name="secret" type="password" autocomplete="new-password" ${st.conectado ? 'placeholder="deixe vazio para manter o atual"' : 'required'}></label>
+      <label>ID(s) da conexão (um por linha)<textarea name="items" rows="3" required>${esc((st.item_ids || []).join('\n'))}</textarea></label>
+      <p class="small muted">A chave secreta é guardada criptografada no servidor (Supabase Vault) e nunca volta para o app nem fica no GitHub.</p>
+      <button class="primary">Salvar e sincronizar</button></form>`, async fd => {
+    const items = fd.items.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
+    if (!items.length) throw new Error('Informe o ID da conexão.');
+    await db.pluggySave(fd.cid.trim(), fd.secret, items);
+    toast('Chaves salvas. Buscando transações…', 4000);
+    setTimeout(() => safe(sincronizarOF), 300);
+  });
+}
+async function sincronizarOF() {
+  toast('Buscando transações no banco…', 8000);
+  const r = await db.pluggySync();
+  const res = (r.resultados || [])[0] || {};
+  if (res.erro) throw new Error(res.erro);
+  toast(`Open Finance: ${res.novos || 0} novo(s), ${res.conciliados || 0} conciliado(s)${res.semVinculo ? ` · ${res.semVinculo} conta(s) sem vínculo` : ''}`, 5000);
+  await reload(); render();
 }
 
 // ================================================================ obras / centros de custo
@@ -918,6 +977,9 @@ function onClick(e) {
     case 'project-edit': projectForm(S.projects.find(p => p.id === id)); break;
     case 'payable-new': payableForm(v); break;
     case 'orc-obra': S.orcObra = v; render(); break;
+    case 'of-config': ofForm(); break;
+    case 'of-sync': go(sincronizarOF); break;
+    case 'of-del': go(async () => { if (!await ask('Desconectar o Open Finance? A chave guardada é apagada; os lançamentos já importados continuam.')) return; await db.pluggyDelete(); toast('Desconectado'); render(); }); break;
     case 'quote': S.view = 'orcamentos'; S.quote = id || null; render(); scrollTo(0, 0); break;
     case 'quote-new': quoteForm({}, v || null); break;
     case 'quote-edit': quoteForm(S.quotes.find(q => q.id === id)); break;

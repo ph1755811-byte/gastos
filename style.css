@@ -137,3 +137,6 @@ h3.sub { margin: 1rem 0 .2rem; font-size: .95rem; }
 .pbar i.g { background: var(--neg); }
 .ciclo h4 { margin: .9rem 0 .3rem; font-size: .88rem; }
 .ciclo details { margin-top: .8rem; } .ciclo summary { cursor: pointer; color: var(--accent); font-size: .88rem; }
+
+textarea { width: 100%; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font: inherit; font-size: 16px; color: var(--ink); }
+.passos { padding-left: 1.1rem; margin: .3rem 0 .6rem; } .passos li { margin: .3rem 0; }

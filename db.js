@@ -73,6 +73,19 @@ class SupaDB {
     ch.subscribe();
     document.addEventListener('visibilitychange', () => { if (!document.hidden) cb(); });
   }
+  // ---------- Open Finance (Meu Pluggy)
+  async pluggyStatus() { return this.ok(await this.c.rpc('pluggy_status')); }
+  async pluggySave(clientId, secret, itemIds) { return this.ok(await this.c.rpc('pluggy_save', { p_client_id: clientId, p_client_secret: secret, p_item_ids: itemIds })); }
+  async pluggySetMap(map) { return this.ok(await this.c.rpc('pluggy_set_map', { p_map: map })); }
+  async pluggyDelete() { return this.ok(await this.c.rpc('pluggy_delete')); }
+  async pluggySync() {
+    const { data } = await this.c.auth.getSession();
+    const r = await fetch(`${CONFIG.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/pluggy-sync`, {
+      method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}`, apikey: CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: '{}' });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.erro || `falha ${r.status}`);
+    return body;
+  }
   ingestInfo(me) {
     const base = `${CONFIG.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc`;
     return { url: `${base}/ingest_purchase`, digest: `${base}/daily_digest`, apikey: CONFIG.SUPABASE_ANON_KEY, token: me.ingest_token };
@@ -134,4 +147,5 @@ class LocalDB {
   async regenerateToken() { return 'demo'; }
   subscribe(cb) { window.addEventListener('storage', e => { if (e.key === KEY && e.newValue) { this.s = JSON.parse(e.newValue); cb(); } }); }
   ingestInfo() { return null; }
+  async pluggyStatus() { return { conectado: false, demo: true }; }
 }
