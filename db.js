@@ -1,8 +1,8 @@
 // Camada de dados: Supabase (nuvem, sincroniza os dois celulares) ou modo demonstração (localStorage).
 import { CONFIG } from './config.js';
 
-export const isDemo = !CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_ANON_KEY;
-const TABLES = ['accounts', 'transactions', 'recurring', 'rules', 'projects'];
+export const isDemo = !CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_ANON_KEY || new URLSearchParams(location.search).has('demo');
+const TABLES = ['accounts', 'transactions', 'recurring', 'rules', 'projects', 'quotes'];
 
 export async function createDB() {
   return isDemo ? new LocalDB() : await SupaDB.create();
@@ -27,11 +27,12 @@ class SupaDB {
 
   async loadProfile() {
     const u = await this.user();
-    const member = this.ok(await this.c.from('members').select('*').eq('id', u.id).maybeSingle());
+    const member = this.ok(await this.c.from('members').select('id,household_id,name').eq('id', u.id).maybeSingle());
     if (!member) return { member: null };
     this.hid = member.household_id;
     const household = this.ok(await this.c.from('households').select('*').eq('id', this.hid).single());
     const members = this.ok(await this.c.from('members').select('id,name,household_id').eq('household_id', this.hid));
+    member.ingest_token = this.ok(await this.c.rpc('my_ingest_token'));
     return { me: member, household, members };
   }
   async createHousehold(name, memberName) { this.ok(await this.c.rpc('create_household', { p_name: name, p_member_name: memberName })); }
@@ -48,8 +49,8 @@ class SupaDB {
     return out;
   }
   async loadAll() {
-    const [accounts, transactions, recurring, rules, projects] = await Promise.all(TABLES.map(t => this.all(t)));
-    return { accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum) };
+    const [accounts, transactions, recurring, rules, projects, quotes] = await Promise.all(TABLES.map(t => this.all(t)));
+    return { accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum), quotes: quotes.map(fixNum) };
   }
   async insert(table, rows) {
     rows = (Array.isArray(rows) ? rows : [rows]).map(r => ({ ...r, household_id: this.hid }));
@@ -73,12 +74,13 @@ class SupaDB {
     document.addEventListener('visibilitychange', () => { if (!document.hidden) cb(); });
   }
   ingestInfo(me) {
-    return { url: `${CONFIG.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/ingest_purchase`, apikey: CONFIG.SUPABASE_ANON_KEY, token: me.ingest_token };
+    const base = `${CONFIG.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc`;
+    return { url: `${base}/ingest_purchase`, digest: `${base}/daily_digest`, apikey: CONFIG.SUPABASE_ANON_KEY, token: me.ingest_token };
   }
 }
 const fixNum = r => {
   const o = { ...r };
-  for (const k of ['amount', 'initial_balance', 'budget']) if (k in o && o[k] != null) o[k] = Number(o[k]);
+  for (const k of ['amount', 'initial_balance', 'budget', 'total', 'entry_amount']) if (k in o && o[k] != null) o[k] = Number(o[k]);
   return o;
 };
 
@@ -89,13 +91,14 @@ class LocalDB {
     try { this.s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { this.s = null; }
     if (!this.s) this.reset();
     this.s.projects ||= [];
+    this.s.quotes ||= [];
   }
   reset() {
     const hid = uuid(), me = uuid(), esposa = uuid();
     this.s = {
       household: { id: hid, name: 'Nossa casa', invite_code: 'DEMO1234' },
       members: [{ id: me, household_id: hid, name: 'Você', ingest_token: 'demo' }, { id: esposa, household_id: hid, name: 'Esposa', ingest_token: 'demo2' }],
-      accounts: [], transactions: [], recurring: [], rules: [], projects: [],
+      accounts: [], transactions: [], recurring: [], rules: [], projects: [], quotes: [],
     };
     this.save();
   }
@@ -103,13 +106,14 @@ class LocalDB {
   async user() { return { id: this.s.members[0].id }; }
   async signOut() {}
   async loadProfile() { return { me: this.s.members[0], household: this.s.household, members: this.s.members }; }
-  async loadAll() { return structuredClone({ accounts: this.s.accounts, transactions: this.s.transactions, recurring: this.s.recurring, rules: this.s.rules, projects: this.s.projects }); }
+  async loadAll() { return structuredClone({ accounts: this.s.accounts, transactions: this.s.transactions, recurring: this.s.recurring, rules: this.s.rules, projects: this.s.projects, quotes: this.s.quotes }); }
   async insert(table, rows) {
     rows = (Array.isArray(rows) ? rows : [rows]).map(r => ({
       id: uuid(), household_id: this.s.household.id, created_at: new Date().toISOString(),
       ...(table === 'transactions' ? { created_by: this.s.members[0].id, private: false, status: 'a_conciliar', source: 'manual' } : {}),
       ...(table === 'accounts' ? { archived: false, initial_balance: 0 } : {}),
       ...(table === 'recurring' || table === 'projects' ? { active: true } : {}),
+      ...(table === 'quotes' ? { status: 'cotacao', installments: 1 } : {}),
       ...r,
     }));
     this.s[table].push(...rows); this.save(); return structuredClone(rows);
@@ -128,6 +132,6 @@ class LocalDB {
   async updateHousehold(patch) { Object.assign(this.s.household, patch); this.save(); }
   async updateMe(patch) { Object.assign(this.s.members[0], patch); this.save(); }
   async regenerateToken() { return 'demo'; }
-  subscribe(cb) { window.addEventListener('storage', e => { if (e.key === KEY) { this.s = JSON.parse(e.newValue); cb(); } }); }
+  subscribe(cb) { window.addEventListener('storage', e => { if (e.key === KEY && e.newValue) { this.s = JSON.parse(e.newValue); cb(); } }); }
   ingestInfo() { return null; }
 }

@@ -71,4 +71,18 @@ export async function seedDemo(db, S) {
     ...ag(o1, cEu, 9, 'Marceneiro Paulo - saldo', 'Mão de obra', 7000),
     ...ag(o3, cEla, -2, 'Boleto Revestimentos', 'Material de construção', 1200),
   ]);
+
+  // orçamentos: 3 cotações de móveis planejados (uma aprovada) e pedreiro aprovado
+  const [m1, , , p1] = await db.insert('quotes', [
+    { project_id: o1.id, item: 'Móveis planejados', supplier: 'Marcenaria Silva', total: 18500, status: 'aprovado', category: 'Móveis e planejados', account_id: cEu.id,
+      entry_amount: 5500, entry_date: L.addDays(today, -20), installments: 4, first_due: L.addDays(today, 10), notes: 'Cozinha + área de serviço, prazo 45 dias' },
+    { project_id: o1.id, item: 'Móveis planejados', supplier: 'Todeschini', total: 23900, status: 'recusado', category: 'Móveis e planejados', account_id: cEu.id, installments: 10 },
+    { project_id: o1.id, item: 'Móveis planejados', supplier: 'Móveis Bela Casa', total: 19800, status: 'cotacao', category: 'Móveis e planejados', account_id: cEu.id, installments: 6 },
+    { project_id: o2.id, item: 'Pedreiro / mão de obra', supplier: 'José Pereira', total: 32000, status: 'aprovado', category: 'Mão de obra', account_id: cEla.id,
+      installments: 4, first_due: L.addDays(today, -40), notes: 'Medições mensais' },
+    { project_id: o2.id, item: 'Elétrica', supplier: 'Eletricista Carlos', total: 6800, status: 'cotacao', category: 'Mão de obra', account_id: cEu.id, installments: 2 },
+    { project_id: o2.id, item: 'Elétrica', supplier: 'Volt Instalações', total: 7450, status: 'cotacao', category: 'Mão de obra', account_id: cEu.id, installments: 1 },
+  ]);
+  const sched = [...L.quoteSchedule(m1, 0), ...L.quoteSchedule(p1, 0)].map(r => r.date < today ? { ...r, status: 'conciliado' } : r);
+  await db.insert('transactions', sched);
 }

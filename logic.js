@@ -3,7 +3,7 @@
 export const CATEGORIAS = [
   'Mercado', 'Restaurante', 'Delivery', 'Padaria', 'Transporte', 'Combustível', 'Moradia',
   'Contas da casa', 'Saúde', 'Farmácia', 'Educação', 'Filhos', 'Lazer', 'Compras', 'Vestuário',
-  'Assinaturas', 'Material de construção', 'Mão de obra', 'Projeto e taxas de obra', 'Pets', 'Viagem', 'Presentes', 'Impostos e taxas', 'Salário', 'Outras receitas',
+  'Assinaturas', 'Móveis e planejados', 'Material de construção', 'Mão de obra', 'Projeto e taxas de obra', 'Pets', 'Viagem', 'Presentes', 'Impostos e taxas', 'Salário', 'Outras receitas',
   'Transferência', 'Pagamento de fatura', 'Investimentos', 'Outros',
 ];
 // Categorias que não contam como "gasto" (só movem dinheiro de um lugar para outro)
@@ -138,6 +138,7 @@ export function parseNubankCSV(text) {
 
 // ---------- conciliação ----------
 /** Procura um lançamento já existente que corresponde a este (mesma conta, mesmo valor, data próxima). Previstos aceitam valor ±10%. */
+const AGENDADOS = new Set(['fixo', 'agenda', 'orcamento']);
 export function findMatch(row, txs, accountId) {
   let best = null, bestScore = Infinity;
   for (const t of txs) {
@@ -146,7 +147,7 @@ export function findMatch(row, txs, accountId) {
     if (t.status === 'previsto') {
       if (dd > 7 || Math.sign(t.amount) !== Math.sign(row.amount)) continue;
       if (Math.abs(t.amount - row.amount) > Math.abs(t.amount) * 0.1 + 0.01) continue;
-    } else if (dd > 3 || Math.abs(t.amount - row.amount) > 0.01) continue;
+    } else if (dd > (AGENDADOS.has(t.source) ? 10 : 3) || Math.abs(t.amount - row.amount) > 0.01) continue;
     const score = dd + (t.status === 'previsto' ? 10 : 0);
     if (score < bestScore) { best = t; bestScore = score; }
   }
@@ -159,7 +160,8 @@ export function planImport(rows, txs, accountId, rules) {
   const used = new Set();
   return rows.map(row => {
     if (ext.has(row.external_id)) return { type: 'dup', row };
-    const key = merchantKey(row.description), cat = ruleMap.get(key) || null;
+    const key = merchantKey(row.description);
+    const cat = ruleMap.get(key) || (/pagamento (de )?fatura|pagamento recebido/i.test(row.description) ? 'Pagamento de fatura' : null);
     const tx = findMatch(row, txs.filter(t => !used.has(t.id)), accountId);
     if (tx) { used.add(tx.id); return { type: 'match', row, tx, key, cat }; }
     return { type: 'new', row, key, cat };
@@ -190,7 +192,8 @@ export function splitInstallments(base, n) {
 
 // ---------- alertas de pico de gastos ----------
 // parcelas a partir da 2ª já eram esperadas: não contam como pico
-const isGasto = t => t.amount < 0 && t.status !== 'previsto' && !NAO_GASTO.has(t.category) && !(t.installment && !t.installment.startsWith('1/'));
+// gastos de obra têm orçamento próprio (aba Obras/Orçamentos) e não entram nos alertas de pico
+const isGasto = t => t.amount < 0 && t.status !== 'previsto' && !NAO_GASTO.has(t.category) && !t.project_id && !(t.installment && !t.installment.startsWith('1/'));
 
 /**
  * Compara o que já foi gasto no mês com a média dos 3 meses anteriores ATÉ O MESMO DIA,
@@ -277,4 +280,109 @@ export function cashFlow(saldoInicial, eventos, today) {
     m.saldoFinal = s;
   }
   return { eventos: ev, meses: [...meses.values()], menor, saldoFinal: s };
+}
+
+// ---------- orçamentos de obra ----------
+export const ITENS_OBRA = ['Móveis planejados', 'Pedreiro / mão de obra', 'Elétrica', 'Hidráulica', 'Pintura', 'Gesso e forro', 'Marmoraria',
+  'Vidraçaria e esquadrias', 'Piso e revestimento', 'Material de construção', 'Marcenaria', 'Serralheria', 'Ar-condicionado', 'Projeto / arquiteto'];
+
+/** Categoria sugerida a partir do item do orçamento. */
+export function categoriaDoItem(item) {
+  const s = String(item || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  if (/movei|planejad|marcenar/.test(s)) return 'Móveis e planejados';
+  if (/projeto|arquitet|engenh|taxa|alvara|art\b/.test(s)) return 'Projeto e taxas de obra';
+  if (/pedreir|mao de obra|pintur|pintor|eletric|encanad|hidraul|gesso|instala|servi/.test(s)) return 'Mão de obra';
+  return 'Material de construção';
+}
+
+/** Totais de um orçamento a partir dos lançamentos ligados a ele. */
+export function quoteProgress(q, txs) {
+  const ligados = txs.filter(t => t.quote_id === q.id);
+  const pago = round2(-ligados.filter(t => t.status !== 'previsto').reduce((a, t) => a + t.amount, 0));
+  const agendado = round2(-ligados.filter(t => t.status === 'previsto').reduce((a, t) => a + t.amount, 0));
+  const total = Math.abs(Number(q.total) || 0);
+  return { ligados, pago, agendado, total, semAgenda: round2(total - pago - agendado), pct: total ? Math.min(100, pago / total * 100) : 0 };
+}
+
+/**
+ * Pagamentos previstos de um orçamento aprovado: entrada (se ainda nada foi pago) + parcelas mensais
+ * do valor que falta. Cada linha leva quote_id/project_id, então nada é lançado em duplicidade.
+ */
+export function quoteSchedule(q, pago = 0, hoje = todayISO(), { pagas = 0, reprogramar = false } = {}) {
+  const restante = round2(Math.abs(Number(q.total) || 0) - pago);
+  if (restante <= 0.009) return [];
+  const nome = `${q.item} — ${q.supplier}`;
+  const base = { account_id: q.account_id, project_id: q.project_id || null, quote_id: q.id, category: q.category || categoriaDoItem(q.item),
+    status: 'previsto', source: 'orcamento', merchant_key: merchantKey(q.supplier) };
+  // ao reprogramar, nada é criado com data no passado
+  const ajusta = d => (reprogramar && d < hoje ? hoje : d);
+  const rows = [];
+  let resto = restante;
+  const entrada = pago > 0 ? 0 : Math.min(Math.abs(Number(q.entry_amount) || 0), restante);
+  const dataEntrada = q.entry_date || hoje;
+  if (entrada > 0) {
+    rows.push({ ...base, date: ajusta(dataEntrada), description: `${nome} (entrada)`, amount: -round2(entrada), installment: null });
+    resto = round2(resto - entrada);
+  }
+  if (resto > 0.009) {
+    const N = Math.max(1, parseInt(q.installments, 10) || 1);
+    const abertas = Math.max(1, N - pagas);               // parcelas que ainda faltam
+    const inicio = q.first_due ? addMonths(q.first_due, Math.min(pagas, N - 1)) : (entrada > 0 ? addMonths(dataEntrada, 1) : hoje);
+    const per = round2(resto / abertas);
+    for (let i = 0; i < abertas; i++) {
+      const k = N - abertas + i + 1;
+      const amount = i === abertas - 1 ? round2(resto - per * (abertas - 1)) : per;
+      rows.push({ ...base, date: ajusta(addMonths(inicio, i)), amount: -amount,
+        description: N > 1 ? `${nome} (${k}/${N})` : nome, installment: N > 1 ? `${k}/${N}` : null });
+    }
+  }
+  return rows;
+}
+
+// ---------- ciclos de receita (ex.: gastos de 21 a 05 saem da receita do dia 05; de 06 a 20, da receita do dia 20) ----------
+const ehReceita = t => t.amount > 0 && !NAO_GASTO.has(t.category) && (t.category || t.status === 'previsto');
+const ehGastoCiclo = t => t.amount < 0 && !NAO_GASTO.has(t.category);
+
+/** Datas de recebimento (dias do mês) entre fromMk e toMk, em ordem. */
+function paydayDates(days, fromMk, toMk) {
+  const out = new Set();
+  for (let mk = fromMk; mk <= toMk; mk = addMonthKey(mk, 1)) for (const d of days) out.add(dayInMonth(mk, d));
+  return [...out].sort();
+}
+
+/**
+ * Ciclos de receita. Cada ciclo termina num dia de recebimento e começa no dia seguinte ao recebimento anterior.
+ * Receitas entram no ciclo do dia de recebimento mais próximo (salário que cai 1 dia antes/depois não muda de ciclo).
+ * Gastos (inclusive compras no cartão, pela data da compra) entram pela data.
+ */
+export function payCycles(paydays, txs, today, { antes = 5, depois = 1, contas = null } = {}) {
+  const days = [...new Set(paydays.map(Number).filter(d => d >= 1 && d <= 31))].sort((a, b) => a - b);
+  if (!days.length) return { ciclos: [], atual: -1 };
+  const mk = monthKey(today);
+  const datas = paydayDates(days, addMonthKey(mk, -(antes + 2)), addMonthKey(mk, depois + 2));
+  const ciclos = [];
+  for (let i = 1; i < datas.length; i++) ciclos.push({ inicio: addDays(datas[i - 1], 1), fim: datas[i], pagamento: datas[i],
+    receitas: 0, receitasPrevistas: 0, gastos: 0, previstos: 0, porCategoria: {}, entradas: [] });
+  const doDia = d => ciclos.find(c => c.inicio <= d && d <= c.fim);
+  // receita que cai até 3 dias antes/depois de um dia de recebimento fica nesse ciclo; fora disso, no ciclo da própria data
+  const maisProximo = d => { const b = ciclos.reduce((best, c) => { const dd = Math.abs(diffDays(c.pagamento, d)); return !best || dd < best.dd || (dd === best.dd && c.pagamento > best.c.pagamento) ? { c, dd } : best; }, null); return b && b.dd <= 3 ? b.c : doDia(d); };
+  for (const t of txs) {
+    if (ehReceita(t) && (!contas || contas.has(t.account_id))) {
+      const c = maisProximo(t.date); if (!c) continue;
+      if (t.status === 'previsto') c.receitasPrevistas += t.amount; else { c.receitas += t.amount; c.entradas.push(t); }
+    } else if (ehGastoCiclo(t)) {
+      const c = doDia(t.date); if (!c) continue;
+      if (t.status === 'previsto') c.previstos -= t.amount;
+      else { c.gastos -= t.amount; const k = t.category || 'Sem categoria'; c.porCategoria[k] = (c.porCategoria[k] || 0) - t.amount; }
+    }
+  }
+  for (const c of ciclos) {
+    for (const k of ['receitas', 'receitasPrevistas', 'gastos', 'previstos']) c[k] = round2(c[k]);
+    c.receitaTotal = round2(c.receitas + c.receitasPrevistas);
+    c.saldo = round2(c.receitaTotal - c.gastos - c.previstos);
+    c.dias = diffDays(c.fim, c.inicio) + 1;
+  }
+  const atual = ciclos.findIndex(c => c.inicio <= today && today <= c.fim);
+  const ini = Math.max(0, atual - antes);
+  return { ciclos: ciclos.slice(ini, atual + depois + 1), atual: atual - ini };
 }

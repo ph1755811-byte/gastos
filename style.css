@@ -73,7 +73,8 @@ main { max-width: 720px; margin: 0 auto; padding: .8rem; }
 .chips { display: flex; gap: .4rem; margin-bottom: .7rem; flex-wrap: wrap; }
 .chips.scroll { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .2rem; }
 .chips button { border-radius: 999px; padding: .35rem .8rem; font-size: .85rem; white-space: nowrap; }
-.chips.scroll button { border-radius: 12px; line-height: 1.2; text-transform: capitalize; }
+.chips.scroll button { border-radius: 12px; line-height: 1.2; }
+.chips.scroll button[data-action=inv] { text-transform: capitalize; }
 .chips button.on { background: var(--accent); color: #fff; border-color: transparent; }
 .invhead { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .4rem 0 .6rem; border-bottom: 1px solid var(--line); }
 .invhead b { display: block; font-size: 1.4rem; } .invhead small { display: block; color: var(--muted); }
@@ -120,3 +121,19 @@ main { max-width: 720px; margin: 0 auto; padding: .8rem; }
 .ask { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.5); display: grid; place-items: center; padding: 1rem; }
 .askbox { background: var(--card); border-radius: 16px; padding: 1rem; max-width: 360px; width: 100%; }
 .askbox .row { gap: .5rem; }
+
+.b.st-cotacao { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.b.st-aprovado { background: color-mix(in srgb, var(--pos) 18%, transparent); color: var(--pos); }
+.b.st-concluido { background: var(--line); color: var(--ink); }
+.b.st-recusado { background: color-mix(in srgb, var(--neg) 15%, transparent); color: var(--neg); }
+.pbar.thin { height: 6px; margin: .35rem 0 0; }
+.big { display: block; font-size: 1.6rem; margin: .3rem 0; }
+h3.sub { margin: 1rem 0 .2rem; font-size: .95rem; }
+.warn { color: var(--warn); }
+.tabs button { font-size: .6rem; } .tabs button span { font-size: 1.15rem; }
+
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: .4rem 0; }
+.grid3 small { display: block; color: var(--muted); font-size: .72rem; } .grid3 b { display: block; font-size: 1.05rem; white-space: nowrap; }
+.pbar i.g { background: var(--neg); }
+.ciclo h4 { margin: .9rem 0 .3rem; font-size: .88rem; }
+.ciclo details { margin-top: .8rem; } .ciclo summary { cursor: pointer; color: var(--accent); font-size: .88rem; }

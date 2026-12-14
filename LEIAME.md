@@ -61,6 +61,15 @@ Crie um atalho comum, "Lançar gasto", com:
 Se for uma entrada de dinheiro, acrescente o campo `p_kind` = `entrada`.
 Para lançar com 2 toques, coloque o atalho como widget ou em Ajustes → Acessibilidade → Toque → **Toque Traseiro**.
 
+### Alerta diário de vencimento (todo dia às 8h)
+
+1. Atalhos → **Automação** → **+** → **Hora do Dia** → 08:00, Diariamente → **Executar Imediatamente** → Nova Ação em Branco.
+2. **Obter Conteúdo de URL**: URL = endereço do alerta (Mais → Atalho do iPhone), Método **POST**, Cabeçalho `apikey`, Corpo JSON com `p_token` = seu código.
+3. **Obter Valor do Dicionário**: chave `tem_alerta`.
+4. **Se** o valor for verdadeiro → **Obter Valor do Dicionário** `mensagem` do Conteúdo da URL → **Mostrar Notificação**.
+
+Sem nada vencendo, não aparece aviso. Entram: contas vencidas, de hoje e de amanhã (suas e das obras) e as faturas dos seus cartões.
+
 ## 5. Conciliação com o extrato do Nubank
 
 No app do Nubank, exporte o **extrato da conta** ou a **fatura do cartão** em CSV. No app, vá em Mais → Importar.

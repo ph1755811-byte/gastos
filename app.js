@@ -2,7 +2,7 @@ import { createDB, isDemo } from './db.js';
 import * as L from './logic.js';
 import { seedDemo } from './demo.js';
 
-const S = { view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [] };
+const S = { view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], quote: null, orcObra: 'todas' };
 let db;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,11 +40,12 @@ async function afterLogin() {
   await reload();
   await ensureRecurring();
   renderShell(); render();
-  db.subscribe(debounce(async () => { await reload(); render(); }, 400));
+  db.subscribe(debounce(async () => { await reload(); if (L.monthKey(L.todayISO()) !== S.mesFixos) await ensureRecurring(); render(); }, 400));
 }
 async function reload() { Object.assign(S, await db.loadAll()); }
 async function ensureRecurring() {
-  const rows = L.recurringToCreate(S.recurring, S.transactions, L.monthKey(L.todayISO()));
+  S.mesFixos = L.monthKey(L.todayISO());
+  const rows = L.recurringToCreate(S.recurring, S.transactions, S.mesFixos);
   if (rows.length) { await db.insertRecurringIgnore(rows); await reload(); }
 }
 
@@ -59,9 +60,10 @@ function renderLogin() {
       <button class="primary" name="acao" value="entrar">Entrar</button>
       <button class="ghost" name="acao" value="criar">Criar conta</button>
     </form><p class="muted" id="msg"></p></div>`;
+  $('#f').addEventListener('click', e => { const b = e.target.closest('button'); if (b) $('#f')._sub = b.value; });
   $('#f').addEventListener('submit', e => {
     e.preventDefault();
-    const fd = new FormData(e.target), acao = e.submitter?.value;
+    const fd = new FormData(e.target), acao = e.submitter?.value || e.target._sub;
     safe(async () => {
       if (acao === 'criar') {
         const logged = await db.signUp(fd.get('email'), fd.get('pw'));
@@ -99,7 +101,7 @@ function renderOnboarding() {
 }
 
 // ================================================================ estrutura
-const TABS = [['inicio', '🏠', 'Início'], ['lancamentos', '📋', 'Lançamentos'], ['conciliar', '✅', 'Conciliar'], ['agenda', '📅', 'Agenda'], ['obras', '🏗️', 'Obras'], ['mais', '⚙️', 'Mais']];
+const TABS = [['inicio', '🏠', 'Início'], ['lancamentos', '📋', 'Extrato'], ['conciliar', '✅', 'Conciliar'], ['agenda', '📅', 'Agenda'], ['obras', '🏗️', 'Obras'], ['orcamentos', '📄', 'Orçamentos'], ['mais', '⚙️', 'Mais']];
 function renderShell() {
   document.body.innerHTML = `
   <header class="top">
@@ -110,7 +112,8 @@ function renderShell() {
   <button class="fab" data-action="add" aria-label="Novo lançamento">+</button>
   <nav class="tabs">${TABS.map(([k, i, t]) => `<button data-action="tab" data-v="${k}"><span>${i}</span>${t}<b class="badge" id="b-${k}"></b></button>`).join('')}</nav>
   <div id="modal" class="modal hidden"></div><div id="toast" class="toast"></div>
-  <datalist id="cats">${L.CATEGORIAS.map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
+  <datalist id="cats">${L.CATEGORIAS.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+  <datalist id="itens">${L.ITENS_OBRA.map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
   document.addEventListener('click', onClick);
 }
 
@@ -139,6 +142,17 @@ function invoices(card, extra = []) {
       const o = get(t.invoice_ref || L.addMonthKey(L.invoiceFor(t.date, cl, du).key, -1)); o.paid += t.amount; o.payments.push(t);
     } else { const o = get(L.invoiceFor(t.date, cl, du).key); o.total -= t.amount; o.items.push(t); }
   }
+  // pagamento de fatura que veio só pelo extrato da conta (débito "Pagamento de fatura"), sem o crédito no cartão
+  const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const doDono = S.accounts.filter(a => a.kind === 'cartao' && !a.archived && a.owner_id === card.owner_id);
+  const creditos = S.transactions.filter(t => t.account_id === card.id && t.amount > 0);
+  for (const t of S.transactions) {
+    const a = accById(t.account_id);
+    if (!a || a.kind !== 'conta' || a.owner_id !== card.owner_id || t.amount >= 0 || t.category !== 'Pagamento de fatura' || t.invoice_ref || t.status === 'previsto') continue;
+    if (doDono.length > 1 && !norm(t.description).includes(norm(card.name))) continue;
+    if (creditos.some(c => Math.abs(c.amount + t.amount) < 0.01 && Math.abs(L.diffDays(c.date, t.date)) <= 3)) continue;
+    const o = get(L.addMonthKey(L.invoiceFor(t.date, cl, du).key, -1)); o.paid -= t.amount; o.payments.push(t);
+  }
   const today = L.todayISO();
   return [...map.values()].map(i => {
     i.total = L.round2(i.total); i.paid = L.round2(i.paid);
@@ -161,6 +175,7 @@ function txRow(t, extra = '') {
     t.source === 'atalho' ? '<i class="b">⚡ Apple Pay</i>' : '',
     t.private ? '<i class="b">🔒</i>' : '',
     t.project_id ? `<i class="b obra">🏗️ ${esc(projName(t.project_id) || 'obra')}</i>` : '',
+    t.quote_id ? '<i class="b">📄 orçamento</i>' : '',
   ].join('');
   return `<li class="tx" data-action="edit" data-id="${t.id}">
     <div class="tx-main"><strong>${esc(t.description || '(sem descrição)')}</strong>
@@ -176,7 +191,7 @@ function render() {
   const pend = S.transactions.filter(t => t.status === 'a_conciliar').length;
   const bp = $('#b-conciliar'); if (bp) bp.textContent = pend || '';
   const v = $('#view'); if (!v) return;
-  v.innerHTML = ({ inicio: viewInicio, lancamentos: viewLancamentos, conciliar: viewConciliar, agenda: viewAgenda, obras: viewObras, mais: viewMais })[S.view]();
+  v.innerHTML = ({ inicio: viewInicio, lancamentos: viewLancamentos, conciliar: viewConciliar, agenda: viewAgenda, obras: viewObras, orcamentos: viewOrcamentos, mais: viewMais })[S.view]();
   if (S.view === 'inicio') notifyAlerts();
 }
 
@@ -194,6 +209,47 @@ function notifyAlerts() {
     navigator.serviceWorker?.ready.then(r => r.showNotification('⚠️ Pico de gastos', { body: novos[0].texto, icon: 'icon-192.png', tag: 'pico' }))
       .catch(() => {});
   }
+}
+
+
+// ================================================================ ciclos de receita (família)
+// Ciclos da família: dois grupos por mês.
+// Grupo 1: receitas dos dias 30 e 05 cobrem os gastos de 21 a 05. Grupo 2: receitas dos dias 15 e 20 cobrem os gastos de 06 a 20.
+const FIM_CICLOS = [5, 20];
+const GRUPO_RECEITAS = { 5: 'receitas dos dias 30 e 05', 20: 'receitas dos dias 15 e 20' };
+function paydays() { return FIM_CICLOS; }
+function ciclosCard() {
+  const today = L.todayISO(), dias = paydays();
+  const mk = L.monthKey(today);
+  const futuros = L.virtualRecurring(S.recurring, S.transactions, L.addMonthKey(mk, 1), L.addMonthKey(mk, 2));
+  const contas = new Set(S.accounts.filter(a => a.kind === 'conta').map(a => a.id));
+  const { ciclos, atual } = L.payCycles(dias, [...S.transactions, ...futuros], today, { contas });
+  if (atual < 0) return '';
+  const c = ciclos[atual], ant = ciclos[atual - 1];
+  const rest = L.diffDays(c.fim, today) + 1;
+  const usado = c.receitaTotal ? Math.min(100, (c.gastos + c.previstos) / c.receitaTotal * 100) : 0;
+  const prevPct = c.receitaTotal ? Math.min(100 - Math.min(100, c.gastos / c.receitaTotal * 100), c.previstos / c.receitaTotal * 100) : 0;
+  const cats = Object.entries(c.porCategoria).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const max = cats[0]?.[1] || 1;
+  const hist = ciclos.filter(x => x.fim <= c.fim).reverse();
+  const per = x => `${L.fmtDate(x.inicio)} a ${L.fmtDate(x.fim)}`;
+  return `<section class="card ciclo">
+    <div class="row"><h3>Gastos de ${per(c)}</h3><small class="muted">família · ${GRUPO_RECEITAS[L.parseISO(c.pagamento).d] || 'receitas do período'}</small></div>
+    <div class="grid3">
+      <div><small>Receitas</small><b class="pos">${money(c.receitaTotal)}</b>${c.receitasPrevistas ? `<small>${money(c.receitasPrevistas)} a receber</small>` : ''}</div>
+      <div><small>Gastos</small><b class="neg">${money(c.gastos)}</b>${c.previstos ? `<small>+ ${money(c.previstos)} previstos</small>` : ''}</div>
+      <div><small>Sobra</small><b class="${c.saldo < 0 ? 'neg' : 'pos'}">${money(c.saldo)}</b><small>${rest} dia${rest > 1 ? 's' : ''} · ${money(Math.max(0, c.saldo) / rest)}/dia</small></div>
+    </div>
+    <div class="pbar"><i class="g" style="width:${c.receitaTotal ? Math.min(100, c.gastos / c.receitaTotal * 100) : 0}%"></i><i class="ap" style="width:${prevPct}%"></i></div>
+    <small class="muted">${Math.round(usado)}% da receita já gasta ou comprometida${!S.recurring.some(r => r.kind === 'receita') ? ' · cadastre as receitas em Agenda → Fixos para a previsão' : ''}</small>
+    ${cats.length ? `<h4>Onde está indo (compare com o ciclo anterior)</h4>${cats.map(([k, v]) => { const a = ant?.porCategoria[k] || 0; return `<div class="bar"><span>${esc(k)}</span><i style="width:${Math.max(3, v / max * 100)}%"></i><b>${money(v)}${ant ? ` <small class="${v > a ? 'neg' : 'pos'}">${a ? (v > a ? '▲' : '▼') : 'novo'}</small>` : ''}</b></div>`; }).join('')}` : ''}
+    <details><summary>Ciclos anteriores e receitas por data</summary>
+      <table class="tbl"><thead><tr><th>Gastos de</th><th>Receitas</th><th>Gastos</th><th>Sobra</th></tr></thead><tbody>
+      ${hist.map(x => `<tr><td>${per(x)}</td><td class="pos">${money(x.receitaTotal)}</td><td class="neg">${money(x.gastos + x.previstos)}</td><td class="${x.saldo < 0 ? 'neg' : ''}"><b>${money(x.saldo)}</b></td></tr>`).join('')}
+      </tbody></table>
+      <h4>Receitas deste ciclo</h4><ul class="list">${c.entradas.sort((a, b) => a.date.localeCompare(b.date)).map(t => `<li><span>${L.fmtDate(t.date)} · ${esc(t.description)} <small>· ${esc(memberName(ownerOf(t)))}</small></span><b class="pos">${money(t.amount)}</b></li>`).join('') || '<li class="muted">Nenhuma receita recebida ainda neste ciclo.</li>'}</ul>
+    </details>
+  </section>`;
 }
 
 function viewInicio() {
@@ -229,6 +285,7 @@ function viewInicio() {
   return `
   ${alerts.length ? `<section class="card alert"><h3>⚠️ Picos de gastos</h3><ul>${alerts.slice(0, 4).map(a => `<li class="${a.nivel}">${esc(a.texto)}</li>`).join('')}</ul>
     ${'Notification' in window && Notification.permission === 'default' ? '<button class="ghost small" data-action="notif">Avisar por notificação</button>' : ''}</section>` : ''}
+  ${ciclosCard()}
   <section class="grid2">
     <div class="card kpi"><small>Saldo em conta</small><b class="${saldo < 0 ? 'neg' : ''}">${money(saldo)}</b></div>
     <div class="card kpi"><small>Previsto fim do mês</small><b class="${previsto < 0 ? 'neg' : ''}">${money(previsto)}</b></div>
@@ -316,7 +373,10 @@ function viewMais() {
   <section class="card"><h3>⚡ Atalho do iPhone (Apple Pay)</h3>
     ${info ? `<p class="small">Use estes dados no Atalho do <b>seu</b> iPhone (o guia completo está no arquivo LEIAME). Cada pessoa tem o seu código.</p>
       ${['url', 'apikey', 'token'].map(k => `<label>${{ url: 'Endereço (URL)', apikey: 'apikey', token: 'Seu código (p_token) — não compartilhe' }[k]}<div class="row"><input readonly value="${esc(info[k])}"><button class="small" data-action="copy" data-v="${esc(info[k])}">Copiar</button></div></label>`).join('')}
-      <button class="ghost small" data-action="new-token">Gerar novo código</button>`
+      <button class="ghost small" data-action="new-token">Gerar novo código</button>
+      <h3 class="sub">🔔 Alerta diário de vencimento</h3>
+      <p class="small">Automação "Hora do Dia" (ex.: 8h) no Atalhos, com o mesmo apikey e o seu código. Avisa contas vencidas, de hoje e de amanhã e as faturas do cartão.</p>
+      <label>Endereço do alerta (URL)<div class="row"><input readonly value="${esc(info.digest)}"><button class="small" data-action="copy" data-v="${esc(info.digest)}">Copiar</button></div></label>`
       : '<p class="small muted">Disponível depois de conectar o Supabase (veja o LEIAME). No modo demonstração os dados ficam só neste aparelho.</p>'}
   </section>
   <section class="card"><h3>Regras aprendidas (${S.rules.length})</h3><ul class="list">${S.rules.slice().sort((a, b) => a.merchant_key.localeCompare(b.merchant_key)).map(r => `<li><span>${esc(r.merchant_key)} → <b>${esc(r.category)}</b></span><button class="small ghost" data-action="rule-del" data-id="${r.id}">×</button></li>`).join('') || '<li class="muted">As regras aparecem conforme vocês conciliam.</li>'}</ul></section>
@@ -414,13 +474,172 @@ function payableForm(tipo = 'pagar') {
   });
 }
 
+
+// ================================================================ orçamentos
+const ST_ORC = { cotacao: 'Em cotação', aprovado: 'Aprovado', recusado: 'Recusado', concluido: 'Concluído' };
+function quoteLi(q) {
+  const p = L.quoteProgress(q, S.transactions);
+  const ativo = q.status === 'aprovado' || q.status === 'concluido';
+  return `<li data-action="quote" data-id="${q.id}" class="${q.status === 'recusado' ? 'off' : ''}"><span><b>${esc(q.supplier)}</b> <i class="b st-${q.status}">${ST_ORC[q.status]}</i><br>
+    <small>${esc(q.item)}${q.installments > 1 ? ` · ${q.installments}x` : ''}${ativo ? ` · pago ${money(p.pago)}` : ''}</small>
+    ${ativo ? `<div class="pbar thin"><i style="width:${p.pct}%"></i><i class="ap" style="width:${p.total ? Math.min(100 - p.pct, p.agendado / p.total * 100) : 0}%"></i></div>` : ''}</span><b>${money(q.total)}</b></li>`;
+}
+function viewOrcamentos() {
+  if (S.quote) { const q = S.quotes.find(x => x.id === S.quote); if (q) return viewQuote(q); S.quote = null; }
+  const f = S.orcObra;
+  const qs = S.quotes.filter(q => f === 'todas' || (f === 'sem' ? !q.project_id : q.project_id === f));
+  const pr = qs.map(q => ({ q, p: L.quoteProgress(q, S.transactions) }));
+  const ap = pr.filter(x => x.q.status === 'aprovado' || x.q.status === 'concluido');
+  const cot = pr.filter(x => x.q.status === 'cotacao');
+  const chips = [['todas', 'Todas'], ...activeProjects().map(p => [p.id, p.name]), ...(S.quotes.some(q => !q.project_id) ? [['sem', 'Sem obra']] : [])];
+  const grupos = new Map();
+  for (const q of qs) { const k = (q.project_id || '') + '|' + q.item.trim().toLowerCase(); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(q); }
+  const ordem = { aprovado: 0, concluido: 1, cotacao: 2, recusado: 3 };
+  return `<section class="grid2">
+    <div class="card kpi"><small>Aprovados</small><b>${money(sum(ap.map(x => x.q.total)))}</b></div>
+    <div class="card kpi"><small>Já pago</small><b class="pos">${money(sum(ap.map(x => x.p.pago)))}</b></div>
+    <div class="card kpi"><small>A pagar (agendado)</small><b class="neg">${money(sum(ap.map(x => x.p.agendado)))}</b></div>
+    <div class="card kpi"><small>Em cotação (${cot.length})</small><b>${money(sum(cot.map(x => x.q.total)))}</b></div></section>
+  ${chips.length > 1 ? `<div class="chips scroll">${chips.map(([v, n]) => `<button data-action="orc-obra" data-v="${v}" class="${f === v ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>` : ''}
+  ${[...grupos.values()].map(g => {
+    g.sort((a, b) => ordem[a.status] - ordem[b.status] || a.total - b.total);
+    const abertos = g.filter(q => q.status === 'cotacao'), menor = abertos.length > 1 ? Math.min(...abertos.map(q => q.total)) : null;
+    return `<section class="card"><div class="row"><h3>${esc(g[0].item)}</h3><small class="muted">${esc(projName(g[0].project_id) || 'sem obra')}</small></div>
+      <ul class="list">${g.map(q => quoteLi(q).replace('</b></li>', `</b></li>`).replace(`<i class="b st-cotacao">`, menor !== null && q.total === menor ? `<i class="b ok">mais barato</i> <i class="b st-cotacao">` : `<i class="b st-cotacao">`)).join('')}</ul></section>`;
+  }).join('') || '<section class="card"><p>Lance aqui os orçamentos das obras (móveis planejados, pedreiro, elétrica…). Compare fornecedores e, ao aprovar, o app agenda os pagamentos e alimenta a obra, a agenda e o fluxo de caixa.</p></section>'}
+  <button class="primary block" data-action="quote-new" data-v="${f !== 'todas' && f !== 'sem' ? f : ''}">+ Novo orçamento</button>`;
+}
+function viewQuote(q) {
+  const p = L.quoteProgress(q, S.transactions);
+  const acc = accById(q.account_id);
+  const rivais = S.quotes.filter(o => o.id !== q.id && o.item.trim().toLowerCase() === q.item.trim().toLowerCase() && (o.project_id || null) === (q.project_id || null));
+  const cond = [q.entry_amount ? `entrada de ${money(q.entry_amount)}${q.entry_date ? ' em ' + L.fmtDate(q.entry_date) : ''}` : '',
+    q.installments > 1 ? `${q.installments} parcelas a partir de ${q.first_due ? L.fmtDate(q.first_due) : '—'}` : (q.first_due ? `pagamento em ${L.fmtDate(q.first_due)}` : '')].filter(Boolean).join(' + ');
+  const acoes = {
+    cotacao: `<button class="primary" data-action="quote-approve" data-id="${q.id}">Aprovar e agendar pagamentos</button><div class="grid2 btns"><button data-action="quote-edit" data-id="${q.id}">Editar</button><button data-action="quote-status" data-id="${q.id}" data-v="recusado">Recusar</button></div>`,
+    aprovado: `<div class="grid2 btns"><button data-action="quote-edit" data-id="${q.id}">Editar / reprogramar</button><button data-action="quote-extra" data-id="${q.id}">+ Pagamento extra</button></div><div class="grid2 btns"><button data-action="quote-status" data-id="${q.id}" data-v="concluido">Concluir</button><button data-action="quote-status" data-id="${q.id}" data-v="cotacao">Desfazer aprovação</button></div>`,
+    recusado: `<div class="grid2 btns"><button data-action="quote-status" data-id="${q.id}" data-v="cotacao">Voltar para cotação</button><button class="danger" data-action="quote-del" data-id="${q.id}">Excluir</button></div>`,
+    concluido: `<div class="grid2 btns"><button data-action="quote-status" data-id="${q.id}" data-v="aprovado">Reabrir</button><button data-action="quote-edit" data-id="${q.id}">Editar</button></div>`,
+  }[q.status];
+  return `<button class="ghost small" data-action="quote">‹ Todos os orçamentos</button>
+  <section class="card"><div class="row"><h2>${esc(q.item)}</h2><i class="b st-${q.status}">${ST_ORC[q.status]}</i></div>
+    <p><b>${esc(q.supplier)}</b>${q.project_id ? ` · 🏗️ ${esc(projName(q.project_id))}` : ''}</p>
+    <b class="big">${money(q.total)}</b>
+    <p class="small muted">${esc(cond || 'condição de pagamento não informada')}${acc ? ` · pagar com ${esc(acc.name)} (${esc(memberName(acc.owner_id))})` : ''} · ${esc(q.category || L.categoriaDoItem(q.item))}</p>
+    ${q.notes ? `<p class="small">${esc(q.notes)}</p>` : ''}
+    ${q.status === 'aprovado' || q.status === 'concluido' ? `<div class="pbar"><i style="width:${p.pct}%"></i><i class="ap" style="width:${p.total ? Math.min(100 - p.pct, p.agendado / p.total * 100) : 0}%"></i></div>
+    <div class="grid2 nums"><div><small>Pago</small><b class="pos">${money(p.pago)}</b></div><div><small>Agendado</small><b>${money(p.agendado)}</b></div></div>
+    ${Math.abs(p.semAgenda) > 0.01 && q.status === 'aprovado' ? `<p class="small warn">⚠️ ${p.semAgenda > 0 ? `${money(p.semAgenda)} ainda sem pagamento agendado` : `pagamentos passam do total em ${money(-p.semAgenda)}`}. Toque em "Editar / reprogramar".</p>` : ''}` : ''}
+    ${acoes}
+    ${q.status !== 'recusado' ? `<button class="ghost small danger" data-action="quote-del" data-id="${q.id}">Excluir orçamento</button>` : ''}
+  </section>
+  ${p.ligados.length ? `<section class="card"><h3>Pagamentos</h3><ul class="txlist">${p.ligados.slice().sort((a, b) => a.date.localeCompare(b.date)).map(t => txRow(t, t.status === 'previsto' ? `<div class="row end"><button class="primary small" data-action="confirm" data-id="${t.id}">Pagar</button></div>` : '')).join('')}</ul>
+    <p class="small muted">Cada pagamento aparece na Agenda, no fluxo de caixa e na obra. Quando sair do banco (importação ou Open Finance), ele é conciliado neste mesmo lançamento, sem duplicar.</p></section>` : ''}
+  ${rivais.length ? `<section class="card"><h3>Comparar com outros orçamentos de ${esc(q.item)}</h3><ul class="list">${rivais.map(o => `<li data-action="quote" data-id="${o.id}"><span>${esc(o.supplier)} <i class="b st-${o.status}">${ST_ORC[o.status]}</i></span><span class="right"><b>${money(o.total)}</b><small class="${o.total < q.total ? 'pos' : 'neg'}">${o.total === q.total ? 'mesmo valor' : (o.total < q.total ? '' : '+') + money(o.total - q.total)}</small></span></li>`).join('')}</ul></section>` : ''}`;
+}
+function quoteForm(q = {}, projectId) {
+  const novo = !q.id;
+  const accs = S.accounts.filter(a => !a.archived);
+  if (!accs.length) return toast('Cadastre primeiro uma conta (Mais → Contas e cartões).');
+  const def = q.account_id || (myAccounts().find(a => a.kind === 'conta') || accs[0]).id;
+  openModal(`<h2>${novo ? 'Novo orçamento' : 'Editar orçamento'}</h2><form>
+    ${S.projects.length ? `<label>Obra<select name="proj">${projOptions(q.project_id ?? projectId)}</select></label>` : ''}
+    <label>Item / serviço<input name="item" list="itens" required value="${esc(q.item || '')}" placeholder="Móveis planejados, Pedreiro…" ${novo ? 'autofocus' : ''} id="qitem"></label>
+    <label>Fornecedor / prestador<input name="supplier" required value="${esc(q.supplier || '')}"></label>
+    <div class="grid2"><label>Valor total<input name="total" inputmode="decimal" required value="${q.total != null ? String(q.total).replace('.', ',') : ''}" placeholder="0,00"></label>
+    <label>Categoria<input name="cat" list="cats" value="${esc(q.category || '')}" id="qcat"></label></div>
+    <h3 class="sub">Condição de pagamento</h3>
+    <div class="grid2"><label>Entrada (opcional)<input name="entry" inputmode="decimal" value="${q.entry_amount ? String(q.entry_amount).replace('.', ',') : ''}" placeholder="0,00"></label>
+    <label>Data da entrada<input type="date" name="entry_date" value="${q.entry_date || ''}"></label></div>
+    <div class="grid2"><label>Nº de parcelas<input name="n" type="number" min="1" max="120" value="${q.installments || 1}"></label>
+    <label>1º vencimento<input type="date" name="first_due" value="${q.first_due || ''}"></label></div>
+    <label>Pagar com<select name="acc">${accOptions(def, accs)}</select></label>
+    <label>Observações (prazo, contato, o que inclui)<input name="notes" value="${esc(q.notes || '')}"></label>
+    ${novo ? '<label class="check"><input type="checkbox" name="aprovar"> Já está aprovado — agendar os pagamentos agora</label>' : ''}
+    ${q.status === 'aprovado' ? '<p class="small muted">Ao salvar, os pagamentos ainda não feitos são reprogramados com a nova condição. O que já foi pago é mantido.</p>' : ''}
+    <button class="primary">Salvar</button></form>`, async fd => {
+    const total = Math.abs(L.parseMoney(fd.total)); if (!total) throw new Error('Informe o valor total.');
+    const row = { project_id: fd.proj || null, item: fd.item.trim(), supplier: fd.supplier.trim(), total, category: fd.cat.trim() || L.categoriaDoItem(fd.item),
+      entry_amount: fd.entry ? Math.abs(L.parseMoney(fd.entry)) : null, entry_date: fd.entry_date || null,
+      installments: Math.max(1, parseInt(fd.n || '1', 10)), first_due: fd.first_due || null, account_id: fd.acc || null, notes: fd.notes.trim() || null };
+    if (!('proj' in fd)) delete row.project_id;
+    if (row.entry_amount && row.entry_amount >= total) throw new Error('A entrada não pode ser maior ou igual ao total.');
+    if (novo) {
+      const [criado] = await db.insert('quotes', row);
+      S.quote = criado.id; S.view = 'orcamentos';
+      if (fd.aprovar) { await reload(); await approveQuote(criado); }
+    } else {
+      await db.update('quotes', q.id, row);
+      if (q.status === 'aprovado') {
+        const mudouCondicao = ['total', 'entry_amount', 'entry_date', 'installments', 'first_due', 'account_id'].some(k => String(q[k] ?? '') !== String(row[k] ?? ''));
+        await reload();
+        if (mudouCondicao) { await reprogramQuote({ ...q, ...row }, true); toast('Pagamentos reprogramados'); }
+        else for (const t of L.quoteProgress(q, S.transactions).ligados.filter(t => t.status === 'previsto'))
+          await db.update('transactions', t.id, { project_id: row.project_id ?? q.project_id ?? null, category: row.category });
+      }
+    }
+  });
+  const it = $('#qitem'), ct = $('#qcat');
+  it?.addEventListener('change', () => { if (!ct.value) ct.value = L.categoriaDoItem(it.value); });
+}
+async function reprogramQuote(q, reprogramar = false) {
+  const p = L.quoteProgress(q, S.transactions);
+  for (const t of p.ligados.filter(t => t.status === 'previsto')) await db.remove('transactions', t.id);
+  const pagas = p.ligados.filter(t => t.status !== 'previsto' && t.installment).length;
+  const rows = L.quoteSchedule(q, p.pago, L.todayISO(), { pagas, reprogramar });
+  if (rows.length) await db.insert('transactions', rows);
+  await reload();
+}
+async function approveQuote(q) {
+  if (!q.account_id) throw new Error('Escolha a conta que vai pagar (Editar).');
+  if (!q.first_due && !q.entry_date) q = { ...q, first_due: L.todayISO() };
+  await db.update('quotes', q.id, { status: 'aprovado', approved_at: new Date().toISOString(), first_due: q.first_due || null });
+  await reprogramQuote({ ...q, status: 'aprovado' });
+  const outros = S.quotes.filter(o => o.id !== q.id && o.status === 'cotacao' && o.item.trim().toLowerCase() === q.item.trim().toLowerCase() && (o.project_id || null) === (q.project_id || null));
+  if (outros.length && await ask(`Marcar os outros ${outros.length} orçamento(s) de "${q.item}" como recusados?`)) for (const o of outros) await db.update('quotes', o.id, { status: 'recusado' });
+  toast('Aprovado: pagamentos agendados na Agenda, no fluxo de caixa e na obra');
+}
+async function setQuoteStatus(q, st) {
+  const p = L.quoteProgress(q, S.transactions);
+  const previstos = p.ligados.filter(t => t.status === 'previsto');
+  if (st === 'aprovado' && q.status === 'concluido') { await db.update('quotes', q.id, { status: 'aprovado' }); return; }
+  if ((st === 'cotacao' || st === 'recusado' || st === 'concluido') && previstos.length) {
+    const msg = st === 'concluido' ? `Concluir e remover ${previstos.length} pagamento(s) ainda agendado(s) (${money(p.agendado)})?` : `Remover ${previstos.length} pagamento(s) agendado(s) deste orçamento? O que já foi pago fica registrado.`;
+    if (!await ask(msg)) return;
+    for (const t of previstos) await db.remove('transactions', t.id);
+  }
+  await db.update('quotes', q.id, { status: st });
+}
+async function deleteQuote(q) {
+  const p = L.quoteProgress(q, S.transactions);
+  if (!await ask(`Excluir o orçamento de ${q.supplier}?${p.pago ? ` Os ${money(p.pago)} já pagos continuam nos lançamentos e na obra.` : ''}`)) return;
+  for (const t of p.ligados) { if (t.status === 'previsto') await db.remove('transactions', t.id); else await db.update('transactions', t.id, { quote_id: null }); }
+  await db.remove('quotes', q.id); S.quote = null;
+}
+function quoteExtraForm(q) {
+  const accs = S.accounts.filter(a => !a.archived);
+  openModal(`<h2>Pagamento extra — ${esc(q.supplier)}</h2><form>
+    <label>Descrição<input name="desc" required value="${esc(q.item)} — ${esc(q.supplier)} (extra)"></label>
+    <div class="grid2"><label>Valor<input name="valor" inputmode="decimal" required autofocus></label><label>Data<input type="date" name="date" value="${L.todayISO()}"></label></div>
+    <label>Pagar com<select name="acc">${accOptions(q.account_id, accs)}</select></label>
+    <label class="check"><input type="checkbox" name="pago" checked> Já foi pago</label>
+    <label class="check"><input type="checkbox" name="aditivo" checked> Somar ao total do orçamento (aditivo)</label>
+    <button class="primary">Salvar</button></form>`, async fd => {
+    const v = Math.abs(L.parseMoney(fd.valor)); if (!v) throw new Error('Informe o valor.');
+    await db.insert('transactions', { account_id: fd.acc, date: fd.date, description: fd.desc.trim(), merchant_key: L.merchantKey(q.supplier), amount: -v,
+      category: q.category || L.categoriaDoItem(q.item), status: fd.pago ? 'conciliado' : 'previsto', source: 'orcamento', project_id: q.project_id || null, quote_id: q.id });
+    if (fd.aditivo) await db.update('quotes', q.id, { total: L.round2(Number(q.total) + v) });
+  });
+}
+
 // ================================================================ obras / centros de custo
 function obraNums(p) {
   const tx = S.transactions.filter(t => t.project_id === p.id);
   const realizado = -sum(tx.filter(t => t.status !== 'previsto').map(t => t.amount));
   const aPagar = -sum(tx.filter(t => t.status === 'previsto').map(t => t.amount));
   const orc = Number(p.budget) || 0;
-  return { tx, realizado, aPagar, orc, comprometido: L.round2(realizado + aPagar), saldo: L.round2(orc - realizado - aPagar) };
+  const orcado = sum(S.quotes.filter(q => q.project_id === p.id && (q.status === 'aprovado' || q.status === 'concluido')).map(q => q.total));
+  return { tx, realizado, aPagar, orc, orcado, comprometido: L.round2(realizado + aPagar), saldo: L.round2(orc - realizado - aPagar) };
 }
 function obraBar(n) {
   if (!n.orc) return '';
@@ -446,7 +665,9 @@ function viewObras() {
       ${obraBar(n)}
       <div class="grid2 nums"><div><small>Orçamento</small><b>${n.orc ? money(n.orc) : '—'}</b></div><div><small>Realizado (pago)</small><b>${money(n.realizado)}</b></div>
       <div><small>A pagar (agendado)</small><b>${money(n.aPagar)}</b></div><div><small>Saldo do orçamento</small><b class="${n.saldo < 0 ? 'neg' : 'pos'}">${n.orc ? money(n.saldo) : '—'}</b></div></div>
-      <button class="primary block" data-action="payable-new" data-v="pagar">+ Agendar pagamento desta obra</button></section>
+      ${n.orcado ? `<p class="small">Orçamentos aprovados: <b>${money(n.orcado)}</b>${n.orc ? ` · ${Math.round(n.orcado / n.orc * 100)}% do orçamento da obra` : ''}</p>` : ''}
+      <div class="grid2 btns"><button class="primary" data-action="quote-new" data-v="${p.id}">+ Orçamento</button><button data-action="payable-new" data-v="pagar">+ Pagamento avulso</button></div></section>
+    ${(() => { const qs = S.quotes.filter(q => q.project_id === p.id && q.status !== 'recusado'); return qs.length ? `<section class="card"><h3>📄 Orçamentos</h3><ul class="list">${qs.map(quoteLi).join('')}</ul></section>` : ''; })()}
     <section class="card"><h3>Por categoria</h3>${cl.map(([c, v]) => `<div class="bar"><span>${esc(c)}</span><i style="width:${Math.max(3, v / max * 100)}%"></i><b>${money(v)}</b></div>`).join('') || '<p class="muted">Nenhum gasto ainda. Ao lançar ou conciliar, escolha esta obra.</p>'}</section>
     ${prev.length ? `<section class="card"><h3>A pagar</h3><ul class="txlist">${prev.map(t => txRow(t, `<div class="row end"><button class="primary small" data-action="confirm" data-id="${t.id}">Pagar</button></div>`)).join('')}</ul></section>` : ''}
     <section class="card"><h3>Gastos realizados</h3><ul class="txlist">${real.map(t => txRow(t)).join('') || '<li class="muted pad">—</li>'}</ul></section>`;
@@ -477,10 +698,13 @@ function openModal(html, onSubmit) {
   m.innerHTML = `<div class="sheet"><button class="x" data-action="close">×</button>${html}</div>`;
   m.classList.remove('hidden');
   const f = m.querySelector('form');
+  if (f) f.addEventListener('click', e => { const b = e.target.closest('button'); if (b) f._sub = b.value; });
   if (f && onSubmit) f.addEventListener('submit', e => {
     e.preventDefault();
-    const fd = Object.fromEntries(new FormData(f)); fd._submitter = e.submitter?.value;
-    safe(async () => { const keep = await onSubmit(fd, f); if (keep !== true) { closeModal(); await reload(); render(); } });
+    if (f._busy) return;
+    const fd = Object.fromEntries(new FormData(f)); fd._submitter = e.submitter?.value || f._sub;
+    f._busy = true; f.querySelectorAll('button').forEach(b => b.disabled = true);
+    safe(async () => { try { const keep = await onSubmit(fd, f); if (keep !== true) { closeModal(); await reload(); render(); } } finally { f._busy = false; f.querySelectorAll('button').forEach(b => b.disabled = false); } });
   });
   setTimeout(() => m.querySelector('[autofocus]')?.focus(), 50);
   return m;
@@ -490,7 +714,7 @@ const accOptions = (sel, list = myAccounts()) => list.map(a => `<option value="$
 
 function txForm(t = {}) {
   const novo = !t.id, entrada = t.amount > 0;
-  const accs = novo ? myAccounts() : S.accounts.filter(a => !a.archived);
+  const accs = novo ? myAccounts() : S.accounts.filter(a => !a.archived || a.id === t.account_id);
   if (novo && !accs.length) { toast('Cadastre primeiro uma conta ou cartão (Mais → Contas).'); return; }
   const acc = accById(t.account_id) || accs.find(a => a.kind === 'cartao') || accs[0];
   openModal(`<h2>${novo ? 'Novo lançamento' : 'Editar lançamento'}</h2><form>
@@ -521,7 +745,7 @@ function txForm(t = {}) {
     const base = { account_id: fd.acc, date: fd.date, description, merchant_key: key, amount: L.round2(amount), category, private: !!fd.priv,
       status: category ? 'conciliado' : 'a_conciliar' };
     if ('proj' in fd) base.project_id = fd.proj || null;
-    if (fd.cat.trim()) await db.upsertRule(key, fd.cat.trim());
+    if (fd.cat.trim() && !t.quote_id && !t.installment && !t.recurring_id) await db.upsertRule(key, fd.cat.trim());
     if (!novo) {
       if (t.status === 'previsto' && fd._submitter !== 'confirmar') base.status = 'previsto';
       await db.update('transactions', t.id, base); return;
@@ -530,7 +754,7 @@ function txForm(t = {}) {
     if (n > 1 && a.kind === 'cartao') { await db.insert('transactions', L.splitInstallments({ ...base, source: 'manual' }, n)); return; }
     const prev = L.findMatch(base, S.transactions.filter(x => x.status === 'previsto'), fd.acc);
     if (prev && await ask(`Isso é o "${prev.description}" previsto para ${L.fmtDate(prev.date)}? (OK = sim, confirmar o fixo)`)) {
-      await db.update('transactions', prev.id, { ...base, description: prev.description, category: category || prev.category, status: (category || prev.category) ? 'conciliado' : 'a_conciliar' });
+      await db.update('transactions', prev.id, { ...base, description: prev.description, project_id: base.project_id || prev.project_id || null, category: category || prev.category, status: (category || prev.category) ? 'conciliado' : 'a_conciliar' });
       return;
     }
     await db.insert('transactions', { ...base, source: 'manual' });
@@ -590,7 +814,7 @@ function recForm(r = {}) {
   </form>`, async fd => {
     if (fd._submitter === 'excluir') {
       if (!await ask('Excluir este fixo? Os lançamentos já feitos continuam.')) return true;
-      const p = S.transactions.find(t => t.recurring_id === r.id && t.status === 'previsto'); if (p) await db.remove('transactions', p.id);
+      for (const p of S.transactions.filter(t => t.recurring_id === r.id && t.status === 'previsto' && t.ref_month >= L.monthKey(L.todayISO()))) await db.remove('transactions', p.id);
       await db.remove('recurring', r.id); return;
     }
     const row = { kind: fd.kind, description: fd.desc.trim(), amount: Math.abs(L.parseMoney(fd.valor)), day: parseInt(fd.day, 10),
@@ -598,8 +822,7 @@ function recForm(r = {}) {
     if (novo) await db.insert('recurring', row);
     else {
       await db.update('recurring', r.id, row);
-      const p = S.transactions.find(t => t.recurring_id === r.id && t.status === 'previsto');
-      if (p) await db.remove('transactions', p.id);
+      for (const p of S.transactions.filter(t => t.recurring_id === r.id && t.status === 'previsto' && t.ref_month >= L.monthKey(L.todayISO()))) await db.remove('transactions', p.id);
     }
     await reload(); await ensureRecurring();
   });
@@ -616,7 +839,7 @@ function payForm(card, key) {
     const v = Math.abs(L.parseMoney(fd.valor)); if (!v) throw new Error('Valor inválido');
     const desc = `Fatura ${card.name} ${L.monthLabel(key)}`;
     const rows = [{ account_id: card.id, date: fd.date, description: desc, amount: v, category: 'Pagamento de fatura', status: 'conciliado', invoice_ref: key, source: 'manual' }];
-    if (fd.acc) rows.push({ account_id: fd.acc, date: fd.date, description: desc, amount: -v, category: 'Pagamento de fatura', status: 'conciliado', source: 'manual' });
+    if (fd.acc) rows.push({ account_id: fd.acc, date: fd.date, description: desc, amount: -v, category: 'Pagamento de fatura', status: 'conciliado', source: 'manual', invoice_ref: key });
     await db.insert('transactions', rows);
   });
 }
@@ -679,7 +902,7 @@ function onClick(e) {
   const { action, v, id } = el.dataset;
   const go = fn => { e.preventDefault(); safe(fn); };
   switch (action) {
-    case 'tab': S.view = v; render(); scrollTo(0, 0); break;
+    case 'tab': S.view = v; if (el.closest('.tabs')) { S.quote = null; S.obra = null; } render(); scrollTo(0, 0); break;
     case 'scope': S.scope = v; render(); break;
     case 'owner': S.owner = v; render(); break;
     case 'month': S.month = L.addMonthKey(S.month, +v); render(); break;
@@ -694,6 +917,14 @@ function onClick(e) {
     case 'project-new': projectForm(); break;
     case 'project-edit': projectForm(S.projects.find(p => p.id === id)); break;
     case 'payable-new': payableForm(v); break;
+    case 'orc-obra': S.orcObra = v; render(); break;
+    case 'quote': S.view = 'orcamentos'; S.quote = id || null; render(); scrollTo(0, 0); break;
+    case 'quote-new': quoteForm({}, v || null); break;
+    case 'quote-edit': quoteForm(S.quotes.find(q => q.id === id)); break;
+    case 'quote-extra': quoteExtraForm(S.quotes.find(q => q.id === id)); break;
+    case 'quote-approve': go(async () => { await approveQuote(S.quotes.find(q => q.id === id)); await reload(); render(); }); break;
+    case 'quote-status': go(async () => { await setQuoteStatus(S.quotes.find(q => q.id === id), v); await reload(); render(); }); break;
+    case 'quote-del': go(async () => { await deleteQuote(S.quotes.find(q => q.id === id)); await reload(); render(); }); break;
     case 'account-new': accountForm(); break;
     case 'account-edit': accountForm(accById(id)); break;
     case 'rec-new': recForm(); break;
