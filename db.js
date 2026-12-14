@@ -35,8 +35,12 @@ class SupaDB {
     member.ingest_token = this.ok(await this.c.rpc('my_ingest_token'));
     return { me: member, household, members };
   }
-  async createHousehold(name, memberName) { this.ok(await this.c.rpc('create_household', { p_name: name, p_member_name: memberName })); }
-  async joinHousehold(code, memberName) { this.ok(await this.c.rpc('join_household', { p_code: code, p_member_name: memberName })); }
+  async exigeSessao() {
+    const { data } = await this.c.auth.getSession();
+    if (!data.session) throw new Error('SESSAO');
+  }
+  async createHousehold(name, memberName) { await this.exigeSessao(); this.ok(await this.c.rpc('create_household', { p_name: name, p_member_name: memberName })); }
+  async joinHousehold(code, memberName) { await this.exigeSessao(); this.ok(await this.c.rpc('join_household', { p_code: code, p_member_name: memberName })); }
   async regenerateToken() { return this.ok(await this.c.rpc('regenerate_ingest_token')); }
 
   async all(table) {

@@ -23,11 +23,33 @@ function ask(msg) {
     document.body.appendChild(d); d.querySelector('.primary').focus();
   });
 }
-async function safe(fn) { try { await fn(); } catch (e) { console.error(e); toast('Erro: ' + (e.message || e), 5000); } }
+const NAV_INTERNO = /GSA\/|FBAN|FBAV|Instagram|Line\/|WhatsApp|; wv\)/i.test(navigator.userAgent);
+async function safe(fn) {
+  try { await fn(); } catch (e) {
+    console.error(e);
+    const m = String(e.message || e);
+    if (m === 'SESSAO' || /JWT|not authenticated/i.test(m)) return sessaoPerdida();
+    toast('Erro: ' + m, 5000);
+  }
+}
+function sessaoPerdida() {
+  document.body.innerHTML = `<div class="center card login"><img src="icon-192.png" class="logo" alt="">
+    <h2>Entre de novo</h2>
+    <p>${NAV_INTERNO ? 'Você abriu o app dentro de outro aplicativo (Google, Gmail, WhatsApp…), que não guarda o login.' : 'Seu login não foi encontrado neste navegador.'}</p>
+    <p><b>Abra o app pelo Safari</b> (ou pelo ícone na tela de início) e entre com seu e-mail e senha. Sua conta já está criada.</p>
+    <button class="primary" onclick="location.href=location.pathname">Ir para a tela de entrada</button></div>`;
+}
 
 // ================================================================ início
 async function boot() {
   try {
+    // link de confirmação aberto dentro do Google/Gmail/WhatsApp: confirma e orienta a abrir no Safari
+    if (NAV_INTERNO && /access_token|type=signup/.test(location.hash)) {
+      document.body.innerHTML = `<div class="center card login"><img src="icon-192.png" class="logo" alt="">
+        <h2>E-mail confirmado ✅</h2><p>Agora abra o app pelo <b>Safari</b> (ou pelo ícone na tela de início) e entre com seu e-mail e senha.</p>
+        <p class="small muted">${esc(location.origin + location.pathname)}</p></div>`;
+      return;
+    }
     db = await createDB();
     if (!isDemo && !(await db.user())) return renderLogin();
     await afterLogin();
@@ -40,6 +62,7 @@ async function afterLogin() {
   await reload();
   await ensureRecurring();
   renderShell(); render();
+  if (S.mostrarConvite) { S.mostrarConvite = false; conviteModal(); }
   db.subscribe(debounce(async () => { await reload(); if (L.monthKey(L.todayISO()) !== S.mesFixos) await ensureRecurring(); render(); }, 400));
 }
 async function reload() { Object.assign(S, await db.loadAll()); }
@@ -57,6 +80,7 @@ function renderLogin() {
     <form id="f">
       <label>E-mail<input name="email" type="email" required autocomplete="email"></label>
       <label>Senha<input name="pw" type="password" required minlength="6" autocomplete="current-password"></label>
+      ${NAV_INTERNO ? '<p class="small warn">⚠️ Você está num navegador interno (Google/Gmail/WhatsApp). Para o login funcionar, abra este link no Safari.</p>' : ''}
       <button class="primary" name="acao" value="entrar">Entrar</button>
       <button class="ghost" name="acao" value="criar">Criar conta</button>
     </form><p class="muted" id="msg"></p></div>`;
@@ -86,6 +110,8 @@ function renderOnboarding() {
     </form>
     <p class="muted">Quem cria a casa recebe um código para a outra pessoa entrar.</p></div>`;
   let modo = 'criar';
+  const convite = new URLSearchParams(location.search).get('convite');
+  if (convite) setTimeout(() => { document.querySelector('[data-m="entrar"]').click(); document.querySelector('[name=codigo]').value = convite; }, 0);
   document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
     modo = b.dataset.m; document.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x === b));
     $('#lcasa').classList.toggle('hidden', modo !== 'criar'); $('#lcod').classList.toggle('hidden', modo === 'criar');
@@ -93,11 +119,25 @@ function renderOnboarding() {
   $('#f').addEventListener('submit', e => {
     e.preventDefault(); const fd = new FormData(e.target);
     safe(async () => {
-      if (modo === 'criar') await db.createHousehold(fd.get('casa') || 'Nossa casa', fd.get('nome'));
+      if (modo === 'criar') { await db.createHousehold(fd.get('casa') || 'Nossa casa', fd.get('nome')); S.mostrarConvite = true; }
       else await db.joinHousehold(fd.get('codigo'), fd.get('nome'));
+      history.replaceState(null, '', location.pathname);
       await afterLogin();
     });
   });
+}
+
+function conviteModal() {
+  const code = S.household.invite_code;
+  const link = `${location.origin}${location.pathname}?convite=${encodeURIComponent(code)}`;
+  const msg = `Entra no nosso app de gastos da família: ${link}\nCrie sua conta, confirme o e-mail e use o código de convite: ${code}`;
+  openModal(`<h2>Casa criada! 🎉</h2>
+    <p>Envie este código para sua esposa entrar na casa:</p>
+    <p class="code big center-text">${esc(code)}</p>
+    <a class="btn primary block" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>
+    <button class="block" data-action="copy" data-v="${esc(msg)}">Copiar mensagem</button>
+    <button class="ghost block" data-action="close">Continuar</button>
+    <p class="small muted">O código também fica em Mais → Casa.</p>`);
 }
 
 // ================================================================ estrutura
@@ -385,7 +425,7 @@ function viewMais() {
   <section class="card"><h3>Regras aprendidas (${S.rules.length})</h3><ul class="list">${S.rules.slice().sort((a, b) => a.merchant_key.localeCompare(b.merchant_key)).map(r => `<li><span>${esc(r.merchant_key)} → <b>${esc(r.category)}</b></span><button class="small ghost" data-action="rule-del" data-id="${r.id}">×</button></li>`).join('') || '<li class="muted">As regras aparecem conforme vocês conciliam.</li>'}</ul></section>
   <section class="card"><h3>Casa</h3>
     <p>Membros: ${S.members.map(m => esc(m.name)).join(', ')}</p>
-    ${!isDemo ? `<p>Código de convite para a outra pessoa entrar: <b class="code">${esc(S.household.invite_code)}</b></p>` : ''}
+    ${!isDemo ? `<p>Código de convite para a outra pessoa entrar: <b class="code">${esc(S.household.invite_code)}</b></p><button class="small" data-action="convite">Enviar convite pelo WhatsApp</button>` : ''}
     ${'Notification' in window ? `<button class="ghost small" data-action="notif">Notificações de pico: ${Notification.permission === 'granted' ? 'ativadas' : 'ativar'}</button>` : ''}
     ${isDemo ? `<button class="ghost small" data-action="demo-seed">Carregar dados de exemplo</button> <button class="ghost small danger" data-action="demo-reset">Apagar dados do demo</button>`
       : '<button class="ghost small" data-action="logout">Sair</button>'}
@@ -970,6 +1010,7 @@ function onClick(e) {
     case 'edit': if (e.target.closest('button') && e.target.closest('button') !== el) return; txForm(S.transactions.find(t => t.id === id)); break;
     case 'confirm': go(async () => { const t = S.transactions.find(t => t.id === id); await db.update('transactions', id, { status: t.category ? 'conciliado' : 'a_conciliar', ...(t.date > L.todayISO() ? { date: L.todayISO() } : {}) }); toast('Baixado ✓'); await reload(); render(); }); break;
     case 'close': closeModal(); break;
+    case 'convite': conviteModal(); break;
     case 'agenda': S.view = 'agenda'; S.agenda = v; render(); scrollTo(0, 0); break;
     case 'fluxo-meses': S.fluxoMeses = +v; render(); break;
     case 'obra': S.view = 'obras'; S.obra = id || null; render(); scrollTo(0, 0); break;
