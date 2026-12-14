@@ -22,7 +22,7 @@ class SupaDB {
   ok({ data, error }) { if (error) throw new Error(error.message); return data; }
   async user() { const { data } = await this.c.auth.getSession(); return data.session?.user || null; }
   async signIn(email, password) { this.ok(await this.c.auth.signInWithPassword({ email, password })); }
-  async signUp(email, password) { const r = this.ok(await this.c.auth.signUp({ email, password })); return !!r.session; }
+  async signUp(email, password) { const r = this.ok(await this.c.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } })); return !!r.session; }
   async signOut() { await this.c.auth.signOut(); }
 
   async loadProfile() {
