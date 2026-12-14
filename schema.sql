@@ -1,0 +1,341 @@
+-- =====================================================================
+-- Controle de Gastos da Família — esquema do banco (Supabase / Postgres)
+-- Cole tudo no "SQL Editor" do Supabase e clique em "Run". Pode rodar
+-- de novo sem problema (as funções são recriadas).
+-- =====================================================================
+
+create table if not exists households (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  invite_code text not null unique default upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists members (
+  id uuid primary key references auth.users(id) on delete cascade,
+  household_id uuid not null references households(id) on delete cascade,
+  name text not null,
+  -- senha secreta usada pelo Atalho do iPhone para lançar compras
+  ingest_token text not null unique default replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists accounts (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade,
+  owner_id uuid not null references members(id),
+  name text not null,
+  kind text not null check (kind in ('conta', 'cartao')),
+  initial_balance numeric(14,2) not null default 0,
+  closing_day int check (closing_day between 1 and 31),
+  due_day int check (due_day between 1 and 31),
+  wallet_name text,          -- nome do cartão na Carteira do iPhone (ex.: "Nubank")
+  archived boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists recurring (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade,
+  account_id uuid references accounts(id) on delete cascade,
+  description text not null,
+  amount numeric(14,2) not null,
+  day int not null check (day between 1 and 31),
+  kind text not null default 'despesa' check (kind in ('despesa', 'receita')),
+  category text,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists projects (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade,
+  name text not null,                     -- ex.: "Obra da casa", "Reforma do banheiro"
+  budget numeric(14,2),                   -- orçamento previsto
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists transactions (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade,
+  account_id uuid not null references accounts(id) on delete cascade,
+  created_by uuid default auth.uid(),
+  date date not null,
+  description text not null default '',
+  merchant_key text,
+  amount numeric(14,2) not null,          -- negativo = saída, positivo = entrada
+  category text,
+  status text not null default 'a_conciliar' check (status in ('a_conciliar', 'conciliado', 'previsto')),
+  source text not null default 'manual',  -- manual | atalho | importacao | fixo | openfinance
+  private boolean not null default false,
+  recurring_id uuid references recurring(id) on delete set null,
+  ref_month text,
+  external_id text,                        -- identificador do banco (confirmado pelo extrato)
+  invoice_ref text,                        -- pagamento de fatura: mês de vencimento da fatura paga
+  installment text,
+  project_id uuid references projects(id) on delete set null,  -- obra / centro de custo
+  created_at timestamptz not null default now(),
+  unique (recurring_id, ref_month)
+);
+alter table transactions add column if not exists project_id uuid references projects(id) on delete set null;
+create unique index if not exists transactions_external on transactions(account_id, external_id) where external_id is not null;
+create index if not exists transactions_household_date on transactions(household_id, date);
+
+create table if not exists rules (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade,
+  merchant_key text not null,
+  category text not null,
+  created_at timestamptz not null default now(),
+  unique (household_id, merchant_key)
+);
+
+-- ---------------------------------------------------------------------
+-- Segurança: cada pessoa só enxerga os dados da própria casa.
+-- Lançamentos marcados como "privado" só aparecem para o dono.
+-- ---------------------------------------------------------------------
+create or replace function my_household() returns uuid
+language sql stable security definer set search_path = public as $$
+  select household_id from members where id = auth.uid()
+$$;
+
+alter table households enable row level security;
+alter table members enable row level security;
+alter table accounts enable row level security;
+alter table recurring enable row level security;
+alter table transactions enable row level security;
+alter table rules enable row level security;
+alter table projects enable row level security;
+
+drop policy if exists households_sel on households;
+create policy households_sel on households for select using (id = my_household());
+drop policy if exists households_upd on households;
+create policy households_upd on households for update using (id = my_household());
+
+drop policy if exists members_sel on members;
+create policy members_sel on members for select using (household_id = my_household());
+drop policy if exists members_upd on members;
+create policy members_upd on members for update using (id = auth.uid());
+
+drop policy if exists accounts_all on accounts;
+create policy accounts_all on accounts for all using (household_id = my_household()) with check (household_id = my_household());
+drop policy if exists recurring_all on recurring;
+create policy recurring_all on recurring for all using (household_id = my_household()) with check (household_id = my_household());
+drop policy if exists projects_all on projects;
+create policy projects_all on projects for all using (household_id = my_household()) with check (household_id = my_household());
+drop policy if exists rules_all on rules;
+create policy rules_all on rules for all using (household_id = my_household()) with check (household_id = my_household());
+
+drop policy if exists tx_sel on transactions;
+create policy tx_sel on transactions for select using (
+  household_id = my_household() and (
+    not private or created_by = auth.uid()
+    or account_id in (select id from accounts where owner_id = auth.uid())));
+drop policy if exists tx_ins on transactions;
+create policy tx_ins on transactions for insert with check (household_id = my_household());
+drop policy if exists tx_upd on transactions;
+create policy tx_upd on transactions for update using (
+  household_id = my_household() and (
+    not private or created_by = auth.uid()
+    or account_id in (select id from accounts where owner_id = auth.uid())));
+drop policy if exists tx_del on transactions;
+create policy tx_del on transactions for delete using (
+  household_id = my_household() and (
+    not private or created_by = auth.uid()
+    or account_id in (select id from accounts where owner_id = auth.uid())));
+
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on households, members, accounts, recurring, transactions, rules, projects to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Criar a casa / entrar na casa com o código de convite
+-- ---------------------------------------------------------------------
+create or replace function create_household(p_name text, p_member_name text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare h uuid;
+begin
+  if auth.uid() is null then raise exception 'faça login primeiro'; end if;
+  if exists (select 1 from members where id = auth.uid()) then raise exception 'você já participa de uma casa'; end if;
+  insert into households(name) values (p_name) returning id into h;
+  insert into members(id, household_id, name) values (auth.uid(), h, p_member_name);
+  return h;
+end $$;
+
+create or replace function join_household(p_code text, p_member_name text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare h uuid;
+begin
+  if auth.uid() is null then raise exception 'faça login primeiro'; end if;
+  if exists (select 1 from members where id = auth.uid()) then raise exception 'você já participa de uma casa'; end if;
+  select id into h from households where invite_code = upper(trim(p_code));
+  if h is null then raise exception 'código de convite inválido'; end if;
+  insert into members(id, household_id, name) values (auth.uid(), h, p_member_name);
+  return h;
+end $$;
+
+create or replace function regenerate_ingest_token() returns text
+language plpgsql security definer set search_path = public as $$
+declare t text := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+begin
+  update members set ingest_token = t where id = auth.uid();
+  return t;
+end $$;
+
+revoke execute on function create_household(text, text), join_household(text, text), regenerate_ingest_token() from public, anon;
+grant execute on function create_household(text, text), join_household(text, text), regenerate_ingest_token() to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Identificação do estabelecimento (igual à merchantKey do app, js/logic.js)
+-- ---------------------------------------------------------------------
+create or replace function merchant_key(t text) returns text
+language sql immutable as $$
+  select array_to_string((string_to_array(trim(regexp_replace(regexp_replace(
+    concat_ws(' ', split_part(s, ' - ', 1), split_part(s, ' - ', 2)),
+    '[^a-z ]', ' ', 'g'), '\s+', ' ', 'g')), ' '))[1:6], ' ')
+  from (select regexp_replace(
+          translate(lower(coalesce(t, '')), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn'),
+          'parcela [0-9]+/[0-9]+', '', 'g') as s) x
+$$;
+
+-- valor no formato brasileiro: 1.234,56
+create or replace function brl(v numeric) returns text language sql immutable as $$
+  select translate(to_char(v, 'FM999,999,990.00'), ',.', '.,')
+$$;
+
+-- ---------------------------------------------------------------------
+-- Alerta de pico de gasto (usado pelo Atalho logo depois da compra)
+-- ---------------------------------------------------------------------
+create or replace function spending_alert(p_household uuid, p_tx uuid) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare
+  t transactions; hoje date; dia int; atual numeric; media numeric; meses int; media_compra numeric; n int;
+  gasto_hoje numeric; media_dia numeric; n60 int;
+begin
+  select * into t from transactions where id = p_tx;
+  if t.amount >= 0 then return null; end if;
+  hoje := t.date; dia := extract(day from hoje);
+
+  -- compra muito acima do normal para a categoria
+  if t.category is not null then
+    select avg(-amount), count(*) into media_compra, n from transactions
+      where household_id = p_household and category = t.category and amount < 0 and status <> 'previsto' and (installment is null or installment like '1/%')
+        and id <> t.id and date between hoje - 120 and hoje - 1;
+    if n >= 4 and -t.amount > media_compra * 3 and -t.amount >= 100 then
+      return format('Compra alta em %s: R$ %s (normal: R$ %s)', t.category,
+        brl(-t.amount), brl(media_compra));
+    end if;
+
+    -- categoria acima da média dos 3 meses anteriores, até o mesmo dia do mês
+    select coalesce(sum(-amount), 0) into atual from transactions
+      where household_id = p_household and category = t.category and amount < 0 and status <> 'previsto' and (installment is null or installment like '1/%')
+        and date_trunc('month', date) = date_trunc('month', hoje) and extract(day from date) <= dia;
+    select count(distinct date_trunc('month', date)) into meses from transactions
+      where household_id = p_household and amount < 0 and status <> 'previsto' and (installment is null or installment like '1/%')
+        and date >= date_trunc('month', hoje) - interval '3 months' and date < date_trunc('month', hoje);
+    if meses > 0 then
+      select coalesce(sum(-amount), 0) / meses into media from transactions
+        where household_id = p_household and category = t.category and amount < 0 and status <> 'previsto' and (installment is null or installment like '1/%')
+          and date >= date_trunc('month', hoje) - interval '3 months' and date < date_trunc('month', hoje)
+          and extract(day from date) <= dia;
+      if media > 0 and atual > media * 1.3 and atual - media >= 100 then
+        return format('%s: R$ %s no mês até hoje, %s%% acima do normal', t.category,
+          brl(atual), round((atual / media - 1) * 100));
+      end if;
+    end if;
+  end if;
+
+  -- dia com gasto fora do padrão
+  select coalesce(sum(-amount), 0) into gasto_hoje from transactions
+    where household_id = p_household and amount < 0 and status <> 'previsto' and (installment is null or installment like '1/%') and date = hoje
+      and coalesce(category, '') not in ('Transferência', 'Pagamento de fatura', 'Investimentos');
+  select coalesce(sum(-amount), 0) / 60, count(*) into media_dia, n60 from transactions
+    where household_id = p_household and amount < 0 and status <> 'previsto' and (installment is null or installment like '1/%') and date between hoje - 60 and hoje - 1
+      and coalesce(category, '') not in ('Transferência', 'Pagamento de fatura', 'Investimentos');
+  if n60 >= 10 and gasto_hoje > media_dia * 2.5 and gasto_hoje >= 150 then
+    return format('Hoje a casa já gastou R$ %s (normal: R$ %s por dia)',
+      brl(gasto_hoje), brl(media_dia));
+  end if;
+  return null;
+end $$;
+revoke execute on function spending_alert(uuid, uuid) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- Entrada de compras pelo Atalho do iPhone (automação "Transação" da Carteira)
+-- POST {SUPABASE_URL}/rest/v1/rpc/ingest_purchase  com header "apikey"
+-- corpo: {"p_token": "...", "p_amount": "R$ 45,90", "p_merchant": "Padaria", "p_card": "Nubank"}
+-- ---------------------------------------------------------------------
+create or replace function ingest_purchase(
+  p_token text, p_amount text, p_merchant text,
+  p_card text default null, p_kind text default 'saida', p_date date default null
+) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  m members; acc accounts; prev transactions; v text; amt numeric; k text; cat text; tx_id uuid; alerta text;
+  d date := coalesce(p_date, (now() at time zone 'America/Sao_Paulo')::date);
+begin
+  select * into m from members where ingest_token = p_token;
+  if not found then raise exception 'token inválido'; end if;
+
+  v := regexp_replace(coalesce(p_amount, ''), '[^0-9,.]', '', 'g');
+  if v ~ ',[0-9]{1,2}$' then v := replace(replace(v, '.', ''), ',', '.');
+  elsif v ~ '^[0-9]{1,3}(\.[0-9]{3})+$' then v := replace(v, '.', '');
+  else v := replace(v, ',', ''); end if;
+  if v = '' then raise exception 'valor inválido: %', p_amount; end if;
+  amt := abs(v::numeric);
+  if coalesce(p_kind, 'saida') <> 'entrada' then amt := -amt; end if;
+
+  select * into acc from accounts
+    where owner_id = m.id and not archived and coalesce(p_card, '') <> ''
+      and (lower(trim(name)) = lower(trim(p_card))
+           or (coalesce(wallet_name, '') <> '' and (p_card ilike '%' || wallet_name || '%' or wallet_name ilike '%' || p_card || '%')))
+    order by (lower(trim(name)) = lower(trim(p_card))) desc, (kind = 'cartao') desc limit 1;
+  if not found then
+    select * into acc from accounts where owner_id = m.id and not archived
+      order by (kind = 'cartao') desc, created_at limit 1;
+  end if;
+  if not found then raise exception 'cadastre uma conta ou cartão no app primeiro'; end if;
+
+  k := merchant_key(p_merchant);
+  select category into cat from rules where household_id = m.household_id and merchant_key = k;
+
+  -- se havia um gasto fixo previsto parecido (ex.: assinatura), ele é confirmado em vez de duplicar
+  select * into prev from transactions
+    where account_id = acc.id and status = 'previsto' and abs(date - d) <= 7
+      and sign(amount) = sign(amt) and abs(amount - amt) <= abs(amount) * 0.1 + 0.01
+    order by abs(date - d) limit 1;
+  if found then
+    update transactions set date = d, amount = amt, merchant_key = k, source = 'atalho',
+      category = coalesce(category, cat),
+      status = case when coalesce(category, cat) is not null then 'conciliado' else 'a_conciliar' end
+      where id = prev.id returning id into tx_id;
+  else
+    insert into transactions(household_id, account_id, created_by, date, description, merchant_key, amount, category, status, source)
+      values (m.household_id, acc.id, m.id, d, coalesce(nullif(trim(p_merchant), ''), 'Compra'), k, amt, cat,
+              case when cat is not null then 'conciliado' else 'a_conciliar' end, 'atalho')
+      returning id into tx_id;
+  end if;
+
+  alerta := spending_alert(m.household_id, tx_id);
+  return json_build_object(
+    'ok', true, 'conta', acc.name, 'valor', amt,
+    'categoria', coalesce(cat, 'a conciliar'),
+    'alerta', alerta,
+    'mensagem', coalesce('⚠️ ' || alerta, format('Lançado: R$ %s em %s (%s)', brl(-amt), acc.name, coalesce(cat, 'a conciliar'))));
+end $$;
+revoke execute on function ingest_purchase(text, text, text, text, text, date) from public;
+grant execute on function ingest_purchase(text, text, text, text, text, date) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- Atualização em tempo real entre os dois celulares
+-- ---------------------------------------------------------------------
+do $$
+declare t text;
+begin
+  foreach t in array array['transactions', 'accounts', 'recurring', 'rules', 'members', 'projects'] loop
+    begin
+      execute format('alter publication supabase_realtime add table %I', t);
+    exception when duplicate_object then null;
+    end;
+  end loop;
+end $$;
