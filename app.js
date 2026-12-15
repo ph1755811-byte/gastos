@@ -3,11 +3,13 @@ import * as L from './logic.js';
 import { seedDemo } from './demo.js';
 import { iconeTx, iconeConta, iconeCategoria } from './icones.js';
 
-const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas', concFiltro: 'todos', concRecolhido: !!localStorage.getItem('conc-recolhido'), concAbertos: new Set() };
+const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas', ocultar: !!localStorage.getItem('ocultar-valores'), concFiltro: 'todos', concRecolhido: !!localStorage.getItem('conc-recolhido'), concAbertos: new Set() };
 let db;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = L.fmtBRL;
+// olho no topo: com os valores escondidos, todo valor do app vira "R$ •••"
+const money = v => S.ocultar ? 'R$ •••' : L.fmtBRL(v);
+const mascara = txt => S.ocultar ? String(txt).replace(/-?R\$\s?-?[\d.]+(,\d{2})?/g, 'R$ •••') : txt;
 const sum = arr => L.round2(arr.reduce((a, b) => a + (Number(b) || 0), 0));
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
@@ -158,13 +160,16 @@ const ICON = {
   orcamentos: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
   mais: '<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>',
 };
+const OLHO = ['<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  '<path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.9 0 3.6-.6 5-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'];
 const svg = (d, vb = '0 0 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
 const TABS = [['inicio', 'Início'], ['lancamentos', 'Extrato'], ['conciliar', 'Conciliar'], ['agenda', 'Agenda'], ['orcamentos', 'Orçamentos'], ['mais', 'Mais']];
 function renderShell() {
   document.body.innerHTML = `
   <header class="top">
     <div class="brand"><img src="icons/icon-192.png" alt=""><span>${esc(S.household.name)}</span>${isDemo ? '<em class="tag">demo</em>' : ''}</div>
-    <div class="seg" id="scope"><button data-action="scope" data-v="minhas">Minhas</button><button data-action="scope" data-v="casa">Da casa</button></div>
+    <div class="top-acoes"><button class="olho" data-action="olho" aria-label="Esconder ou mostrar valores">${svg(OLHO[S.ocultar ? 1 : 0])}</button>
+    <div class="seg" id="scope"><button data-action="scope" data-v="minhas">Minhas</button><button data-action="scope" data-v="casa">Da casa</button></div></div>
   </header>
   <main id="view"></main>
   <button class="fab" data-action="add" aria-label="Novo lançamento">${svg('<path d="M12 5v14M5 12h14"/>')}</button>
@@ -246,6 +251,17 @@ function txRow(t, extra = '') {
 }
 
 // ================================================================ telas
+// cartões da tela Início que recolhem tocando no título (o app lembra quais ficaram fechados)
+const DOBRAS = new Set(JSON.parse(localStorage.getItem('inicio-fechados') || '[]'));
+function ligarDobras() {
+  document.querySelectorAll('#view > section.card').forEach(sec => {
+    const h = sec.querySelector(':scope > h3, :scope > .row:first-child > h3'); if (!h) return;
+    const key = h.textContent.replace(/[\d/]+/g, '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ');
+    sec.classList.add('dobra'); sec.classList.toggle('fechada', DOBRAS.has(key));
+    h.dataset.action = 'dobra'; h.dataset.v = key;
+    if (!h.querySelector('.seta')) h.insertAdjacentHTML('beforeend', `<span class="seta">${svg('<path d="m6 9 6 6 6-6"/>')}</span>`);
+  });
+}
 function render() {
   document.querySelectorAll('[data-action="tab"]').forEach(b => b.classList.toggle('on', b.dataset.v === (S.view === 'obras' ? 'orcamentos' : S.view)));
   const fab = $('.fab');
@@ -259,6 +275,7 @@ function render() {
   if (S.view === 'inicio') notifyAlerts();
   if (S.view === 'mais') safe(carregarOF);
   if (S.view === 'lancamentos') ligarExtrato();
+  if (S.view === 'inicio') ligarDobras();
   ligarAssistente();
 }
 
@@ -356,7 +373,7 @@ function viewInicio() {
 
   return `
   ${assistenteBox()}
-  ${alerts.length ? `<section class="card alert"><h3>Alertas de gastos</h3><ul>${alerts.slice(0, 4).map(a => `<li class="${a.nivel}">${esc(a.texto)}</li>`).join('')}</ul>
+  ${alerts.length ? `<section class="card alert"><h3>Alertas de gastos</h3><ul>${alerts.slice(0, 4).map(a => `<li class="${a.nivel}">${esc(mascara(a.texto))}</li>`).join('')}</ul>
     ${'Notification' in window && Notification.permission === 'default' ? '<button class="ghost small" data-action="notif">Avisar por notificação</button>' : ''}</section>` : ''}
   ${ciclosCard()}
   ${metasCard()}
@@ -1414,6 +1431,8 @@ function onClick(e) {
     case 'pay': payForm(accById(el.dataset.card), v); break;
     case 'import': importForm(); break;
     case 'conc-tudo': go(conciliarTudo); break;
+    case 'olho': S.ocultar = !S.ocultar; localStorage.setItem('ocultar-valores', S.ocultar ? '1' : ''); el.innerHTML = svg(OLHO[S.ocultar ? 1 : 0]); render(); break;
+    case 'dobra': { const sec = el.closest('section'); const f = !sec.classList.contains('fechada'); sec.classList.toggle('fechada', f); f ? DOBRAS.add(v) : DOBRAS.delete(v); localStorage.setItem('inicio-fechados', JSON.stringify([...DOBRAS])); break; }
     case 'conc-filtro': S.concFiltro = v; render(); break;
     case 'conc-recolher': S.concRecolhido = !S.concRecolhido; S.concAbertos.clear(); localStorage.setItem('conc-recolhido', S.concRecolhido ? '1' : ''); render(); break;
     case 'conc-abre': if (!S.concRecolhido) break; S.concAbertos.has(v) ? S.concAbertos.delete(v) : S.concAbertos.add(v); render(); break;

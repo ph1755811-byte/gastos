@@ -299,3 +299,21 @@ h3.lead { gap: .55rem; }
 .card > .chips { margin: .2rem 0 .4rem; }
 .concil .prev-sel { display: block; margin-top: .55rem; font-size: .8rem; color: var(--muted); }
 .concil .prev-sel select { margin-top: .3rem; }
+
+/* olho: esconder valores */
+.top-acoes { display: flex; align-items: center; gap: .45rem; }
+.olho { width: 38px; height: 38px; min-height: 0; padding: 0; border-radius: 11px; display: grid; place-items: center; background: var(--card-2); border: 1px solid var(--line); color: var(--muted); }
+.olho svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* cartões que recolhem (tela Início) */
+.dobra h3[data-action="dobra"] { cursor: pointer; display: flex; align-items: center; gap: .35rem; -webkit-user-select: none; user-select: none; }
+.dobra .seta { display: inline-grid; color: var(--faint); transition: transform .18s; }
+.dobra .seta svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dobra.fechada .seta { transform: rotate(-90deg); }
+.dobra.fechada > :not(:first-child) { display: none; }
+.dobra.fechada > .row:first-child, .dobra.fechada > h3:first-child { margin-bottom: 0; }
+.dobra.fechada { padding-bottom: .85rem; }
+.top .seg button { white-space: nowrap; padding: .4rem .62rem; }
+.top-acoes { flex: none; }
+.top .tag { display: none; } .demo .top .tag { display: inline; }
+@media (max-width: 380px) { .top .seg button { padding: .38rem .5rem; font-size: .8rem; } .olho { width: 34px; height: 34px; } }
