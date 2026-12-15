@@ -62,8 +62,24 @@ const CATEGORIAS_PLUGGY = [
   [/rent|aluguel/i, 'Moradia'],
   [/investment|investimento/i, 'Investimentos'],
 ];
-export function categorizar(desc, pluggyCat, opType, rules) {
+// Padrões fixos da família (iguais aos do app): valem antes das regras aprendidas.
+const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const FIXOS = [
+  [/ifood|\bifd\b|keeta|uber ?eats/, 'Delivery', ['delivery']],
+  [/\buber\b|(^|[^\d])99 ?(app|pop|taxi|tecnologia|\*)|99app|^99 /, 'Uber e táxi', ['uber', 'taxi']],
+];
+export function categoriaFixa(desc, categorias) {
+  const d = ' ' + semAcento(desc) + ' ';
+  if (d.split(' - ').length > 1 && /transfer|pix/.test(d)) return null;   // Pix para a empresa não é corrida
+  const f = FIXOS.find(([re]) => re.test(d)); if (!f) return null;
+  const [, alvo, apelidos] = f;
+  if (!categorias || categorias.includes(alvo)) return alvo;
+  return categorias.find((c) => apelidos.some((a) => semAcento(c).includes(a))) || null;
+}
+export function categorizar(desc, pluggyCat, opType, rules, categorias = null, amount = -1) {
   const k = merchantKey(desc);
+  const fixo = amount < 0 ? categoriaFixa(desc, categorias) : null;
+  if (fixo) return fixo;
   if (rules.has(k)) return rules.get(k);
   if (opType === 'PAGAMENTO_FATURA' || /pagamento (d[aeo] )?fatura|pagamento recebido/i.test(desc || '')) return 'Pagamento de fatura';
   for (const [re, cat] of CATEGORIAS_PLUGGY) if (pluggyCat && re.test(pluggyCat)) return cat;
@@ -109,7 +125,7 @@ export function acharCorrespondente(inc, candidatos) {
  * existentes: lançamentos dessa conta (id, date, amount, status, source, external_id, category).
  * Devolve { updates: [{id, patch}], inserts: [rows] }.
  */
-export function reconciliar(recebidas, existentes, rules) {
+export function reconciliar(recebidas, existentes, rules, categorias = null) {
   const porExt = new Map(existentes.filter((e) => e.external_id).map((e) => [e.external_id, e]));
   const recebidosIds = new Set(recebidas.map((r) => r.external_id));
   const inicio = recebidas.reduce((m, r) => (r.date < m ? r.date : m), '9999-12-31');
@@ -123,7 +139,7 @@ export function reconciliar(recebidas, existentes, rules) {
       if (Math.abs(ja.amount - inc.amount) > 0.009 || ja.date !== inc.date) updates.push({ id: ja.id, patch: { amount: inc.amount, date: inc.date } });
       continue;
     }
-    const cat = categorizar(inc.description, inc.pluggyCategory, inc.operationType, rules);
+    const cat = categorizar(inc.description, inc.pluggyCategory, inc.operationType, rules, categorias, inc.amount);
     const velho = antigos.find((e) => !usados.has(e.id) && Math.abs(e.amount - inc.amount) < 0.01 && Math.abs(diffDays(e.date, inc.date)) <= 5);
     if (velho) { usados.add(velho.id); updates.push({ id: velho.id, patch: { external_id: inc.external_id, date: inc.date, amount: inc.amount } }); continue; }
     const par = acharCorrespondente(inc, existentes.filter((e) => !usados.has(e.id)));
@@ -194,6 +210,8 @@ async function sincronizarPessoa(sql, link) {
   }
 
   const rules = new Map((await sql`select merchant_key, category from rules where household_id = ${link.household_id}`).map((r) => [r.merchant_key, r.category]));
+  const cats = (await sql`select name from categories where household_id = ${link.household_id} and not archived`).map((r) => r.name);
+  const categorias = cats.length ? cats : null;
   const hoje = hojeBR();
   const de = link.last_sync_at ? addDays(new Date(link.last_sync_at).toISOString().slice(0, 10), -15) : addDays(hoje, -90);
   const ate = addDays(hoje, 400); // inclui parcelas futuras do cartão
@@ -205,7 +223,7 @@ async function sincronizarPessoa(sql, link) {
     const recebidas = (await transacoes(apiKey, pa.id, de, ate)).map((t) => converter(t, pa.type));
     const existentes = (await sql`select id, date::text as date, amount::float8 as amount, status, source, external_id, category
       from transactions where account_id = ${appId} and date >= ${addDays(de, -20)}`);
-    const { updates, inserts } = reconciliar(recebidas, existentes, rules);
+    const { updates, inserts } = reconciliar(recebidas, existentes, rules, categorias);
     for (const u of updates) { await sql`update transactions set ${sql(u.patch)} where id = ${u.id}`; if (u.patch.external_id) conciliados++; }
     if (inserts.length) {
       const rows = inserts.map((r) => ({ ...r, household_id: link.household_id, account_id: appId, created_by: link.member_id }));

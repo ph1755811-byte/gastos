@@ -3,7 +3,7 @@ import * as L from './logic.js';
 import { seedDemo } from './demo.js';
 import { iconeTx, iconeConta, iconeCategoria } from './icones.js';
 
-const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas', ocultar: !!localStorage.getItem('ocultar-valores'), concFiltro: 'todos', concRecolhido: !!localStorage.getItem('conc-recolhido'), concAbertos: new Set() };
+const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas', inicioMes: L.monthKey(L.todayISO()), ocultar: !!localStorage.getItem('ocultar-valores'), concFiltro: 'todos', concRecolhido: !!localStorage.getItem('conc-recolhido'), concAbertos: new Set() };
 let db;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -252,11 +252,11 @@ function txRow(t, extra = '') {
 
 // ================================================================ telas
 // cartões da tela Início que recolhem tocando no título (o app lembra quais ficaram fechados)
-const DOBRAS = new Set(JSON.parse(localStorage.getItem('inicio-fechados') || '[]'));
+const DOBRAS = new Set(JSON.parse(localStorage.getItem('inicio-fechados') || '["ciclo"]'));
 function ligarDobras() {
   document.querySelectorAll('#view > section.card').forEach(sec => {
     const h = sec.querySelector(':scope > h3, :scope > .row:first-child > h3'); if (!h) return;
-    const key = h.textContent.replace(/[\d/]+/g, '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ');
+    const key = sec.dataset.dobra || h.textContent.replace(/[\d/]+/g, '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ');
     sec.classList.add('dobra'); sec.classList.toggle('fechada', DOBRAS.has(key));
     h.dataset.action = 'dobra'; h.dataset.v = key;
     if (!h.querySelector('.seta')) h.insertAdjacentHTML('beforeend', `<span class="seta">${svg('<path d="m6 9 6 6 6-6"/>')}</span>`);
@@ -322,7 +322,7 @@ function ciclosCard() {
   const max = cats[0]?.[1] || 1;
   const hist = ciclos.filter(x => x.fim <= c.fim).reverse();
   const per = x => `${L.fmtDate(x.inicio)} a ${L.fmtDate(x.fim)}`;
-  return `<section class="card ciclo">
+  return `<section class="card ciclo" data-dobra="ciclo">
     <div class="row"><h3>Gastos de ${per(c)}</h3><small class="muted">família · ${GRUPO_RECEITAS[L.parseISO(c.pagamento).d] || 'receitas do período'}</small></div>
     <div class="grid3">
       <div><small>Receitas</small><b class="pos">${money(c.receitaTotal)}</b>${c.receitasPrevistas ? `<small>${money(c.receitasPrevistas)} a receber</small>` : ''}</div>
@@ -358,13 +358,17 @@ function viewInicio() {
       .map(i => ({ date: i.dueDate, txt: `Fatura ${i.card.name} (${STATUS_FAT[i.status].toLowerCase()})`, v: -i.remaining, who: i.card.owner_id })),
   ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 8);
 
-  const doMes = tx.filter(t => L.monthKey(t.date) === mk && t.status !== 'previsto' && !L.NAO_GASTO.has(t.category));
-  const porCat = {};
-  for (const t of doMes) if (t.amount < 0) porCat[t.category || 'Sem categoria'] = (porCat[t.category || 'Sem categoria'] || 0) - t.amount;
+  // números do mês escolhido no seletor (padrão: mês atual)
+  const sel = S.inicioMes || mk, atual = sel === mk;
+  const gastosDoMes = k => { const o = {}; for (const t of tx) if (L.monthKey(t.date) === k && t.status !== 'previsto' && !L.NAO_GASTO.has(t.category) && t.amount < 0) o[t.category || 'Sem categoria'] = (o[t.category || 'Sem categoria'] || 0) - t.amount; return o; };
+  const porCat = gastosDoMes(sel), antCat = gastosDoMes(L.addMonthKey(sel, -1));
   const cats = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
-  const totGasto = sum(cats.map(c => c[1])), maxCat = cats[0]?.[1] || 1;
-  const entradas = sum(doMes.filter(t => t.amount > 0 && contaIds.has(t.account_id)).map(t => t.amount));
-  const alerts = currentAlerts();
+  const totGasto = L.round2(sum(cats.map(c => c[1]))), maxCat = cats[0]?.[1] || 1;
+  const totAnt = L.round2(sum(Object.values(antCat)));
+  const entradas = L.round2(sum(tx.filter(t => L.monthKey(t.date) === sel && t.status !== 'previsto' && !L.NAO_GASTO.has(t.category) && t.amount > 0 && contaIds.has(t.account_id)).map(t => t.amount)));
+  const agendadoMes = atual ? L.round2(-sum(tx.filter(t => L.monthKey(t.date) === sel && t.status === 'previsto' && t.amount < 0 && !L.NAO_GASTO.has(t.category)).map(t => t.amount))) : 0;
+  const nomeMes = L.monthLabel(sel).split(' ')[0];
+  const alerts = atual ? currentAlerts() : [];
 
   if (!S.accounts.length) return `<section class="card"><h2>Vamos começar</h2>
     <p>Cadastre a conta e o cartão Nubank de cada um em <b>Mais → Contas e cartões</b>.</p>
@@ -373,22 +377,29 @@ function viewInicio() {
 
   return `
   ${assistenteBox()}
+  <div class="monthnav"><button data-action="inicio-mes" data-v="-1" aria-label="Mês anterior">‹</button><b>${L.monthLabel(sel)}</b>
+    <button data-action="inicio-mes" data-v="1" aria-label="Próximo mês" ${atual ? 'disabled' : ''}>›</button></div>
+  ${!atual ? '<button class="ghost small voltar-mes" data-action="inicio-mes" data-v="0">Voltar para o mês atual</button>' : ''}
   ${alerts.length ? `<section class="card alert"><h3>Alertas de gastos</h3><ul>${alerts.slice(0, 4).map(a => `<li class="${a.nivel}">${esc(mascara(a.texto))}</li>`).join('')}</ul>
     ${'Notification' in window && Notification.permission === 'default' ? '<button class="ghost small" data-action="notif">Avisar por notificação</button>' : ''}</section>` : ''}
-  ${ciclosCard()}
-  ${metasCard()}
   <section class="grid2">
-    <div class="card kpi"><small>Saldo em conta</small><b class="${saldo < 0 ? 'neg' : ''}">${money(saldo)}</b></div>
-    <div class="card kpi"><small>Previsto fim do mês</small><b class="${previsto < 0 ? 'neg' : ''}">${money(previsto)}</b></div>
-    <div class="card kpi"><small>Gastos em ${L.monthLabel(mk).split(' ')[0]}</small><b>${money(totGasto)}</b></div>
-    <div class="card kpi"><small>Entradas no mês</small><b class="pos">${money(entradas)}</b></div>
+    <div class="card kpi"><small>Gastos em ${nomeMes}</small><b class="neg">${money(totGasto)}</b>${agendadoMes ? `<small>+ ${money(agendadoMes)} agendados</small>` : totAnt ? `<small>${totGasto > totAnt ? '▲' : '▼'} ${money(Math.abs(totGasto - totAnt))} vs mês anterior</small>` : ''}</div>
+    <div class="card kpi"><small>Entradas em ${nomeMes}</small><b class="pos">${money(entradas)}</b></div>
+    <div class="card kpi"><small>Resultado de ${nomeMes}</small><b class="${entradas - totGasto < 0 ? 'neg' : 'pos'}">${money(L.round2(entradas - totGasto))}</b><small>entradas − gastos</small></div>
+    ${atual ? `<div class="card kpi"><small>Previsto fim do mês</small><b class="${previsto < 0 ? 'neg' : ''}">${money(previsto)}</b><small>saldo hoje ${money(saldo)}</small></div>`
+      : `<div class="card kpi"><small>Saldo em conta hoje</small><b class="${saldo < 0 ? 'neg' : ''}">${money(saldo)}</b></div>`}
   </section>
+  <section class="card" data-dobra="categorias"><h3>Gastos de ${nomeMes} por categoria</h3>
+    ${cats.length ? `<p class="small muted">Toque numa categoria para ver os lançamentos. ▲▼ comparam com o mês anterior.</p>` : ''}
+    ${cats.map(([c, v]) => { const a = antCat[c] || 0; return `<div class="bar" data-action="cat-mes" data-v="${esc(c)}"><span class="lead">${iconeCategoria(c === 'Sem categoria' ? '' : c, true)}<span>${esc(c)}</span></span><i style="width:${Math.max(3, v / maxCat * 100)}%"></i><b>${money(v)} <small class="${a ? (v > a ? 'neg' : 'pos') : 'muted'}">${a ? (v > a ? '▲' : '▼') : 'novo'}</small></b></div>`; }).join('') || `<p class="muted">Sem gastos em ${nomeMes}.</p>`}</section>
+  ${metasCard(sel)}
   ${pend ? `<button class="card banner" data-action="tab" data-v="conciliar">${pend} lançamento${pend > 1 ? 's' : ''} para conciliar →</button>` : ''}
   <section class="card"><h3>Contas</h3><ul class="list">${contas.map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span></span><b class="${balance(a) < 0 ? 'neg' : ''}">${money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma conta</li>'}</ul></section>
   <section class="card"><h3>Faturas</h3><ul class="list">${cards.map(c => { const i = invoices(c).find(x => x.status === 'aberta') || invoices(c).at(-1); return `<li data-action="agenda" data-v="cartoes"><span class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}<br><small>aberta · vence ${L.fmtDate(i.dueDate)}</small></span></span><b>${money(i.total)}</b></li>`; }).join('') || '<li class="muted">Nenhum cartão</li>'}</ul></section>
   ${obrasResumo()}
+  ${atual ? ciclosCard() : ''}
   <section class="card"><div class="row"><h3>Próximos vencimentos e recebimentos</h3><button class="small ghost" data-action="agenda" data-v="pagar">ver agenda</button></div><ul class="list">${proximos.map(p => `<li><span>${L.fmtDate(p.date)} · ${esc(p.txt)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(p.who))}</small>` : ''}</span><b class="${p.v < 0 ? 'neg' : 'pos'}">${money(p.v)}</b></li>`).join('') || '<li class="muted">Nada nos próximos dias</li>'}</ul></section>
-  <section class="card"><h3>Gastos do mês por categoria</h3>${cats.map(([c, v]) => `<div class="bar"><span>${esc(c)}</span><i style="width:${Math.max(3, v / maxCat * 100)}%"></i><b>${money(v)}</b></div>`).join('') || '<p class="muted">Sem gastos ainda.</p>'}</section>`;
+`;
 }
 
 function monthNav() {
@@ -461,7 +472,7 @@ function ctxConciliador() {
     categorias: [...catNomes('gasto'), ...catNomes('receita')], pessoas,
     donoNome: t => { const n = String(S.members.find(m => m.id === ownerOf(t))?.name || '').trim(); return n ? [n, n.split(/\s+/)[0]] : []; } };
 }
-const FONTE_SUG = { dia: 'transferência sua, pelo dia do mês', regra: 'regra aprendida', 'histórico': 'como vocês já classificaram', 'movimentação': 'movimentação entre contas', loja: 'pelo nome da loja', tipo: 'pelo tipo de entrada' };
+const FONTE_SUG = { 'padrão': 'padrão da família', dia: 'transferência sua, pelo dia do mês', regra: 'regra aprendida', 'histórico': 'como vocês já classificaram', 'movimentação': 'movimentação entre contas', loja: 'pelo nome da loja', tipo: 'pelo tipo de entrada' };
 function viewConciliar() {
   const today = L.todayISO();
   const tx = (S.scope === 'casa' ? S.transactions : scopeTx());
@@ -1053,8 +1064,8 @@ function txForm(t = {}) {
 }
 
 // ---------------- metas de orçamento por categoria
-function metasCard() {
-  const hoje = L.todayISO(), mk = L.monthKey(hoje), prog = metasDoMes(hoje);
+function metasCard(mk = L.monthKey(L.todayISO())) {
+  const hoje = L.todayISO(), prog = L.budgetProgress(S.budgets || [], S.transactions, mk, hoje);
   if (!prog.length) {
     if (!S.transactions.length) return '';
     return `<section class="card"><div class="row"><h3>Metas por categoria</h3><button class="small" data-action="metas">Definir metas</button></div>
@@ -1062,7 +1073,7 @@ function metasCard() {
   }
   const tot = prog.reduce((a, p) => ({ meta: a.meta + p.meta, gasto: a.gasto + p.gasto }), { meta: 0, gasto: 0 });
   const cor = { ok: '', atencao: 'warn', estourou: 'neg' };
-  return `<section class="card metas"><div class="row"><h3>Metas de ${L.monthLabel(mk).split(' ')[0]}</h3><button class="small ghost" data-action="metas">editar</button></div>
+  return `<section class="card metas" data-dobra="metas"><div class="row"><h3>Metas de ${L.monthLabel(mk).split(' ')[0]}</h3><button class="small ghost" data-action="metas">editar</button></div>
     <p class="small muted">Usado ${money(tot.gasto)} de ${money(tot.meta)} · ${money(Math.max(0, tot.meta - tot.gasto))} livres nas categorias com meta</p>
     ${prog.map(p => {
       const g = Math.min(100, p.gasto / p.meta * 100), a = Math.max(0, Math.min(100 - g, p.agendado / p.meta * 100));
@@ -1132,8 +1143,13 @@ function catNomes(kind) {
 }
 async function garantirCategorias() {
   // categorias que entraram depois no padrão: cria uma vez nas casas que já existiam
-  const NOVAS = [['Vale-transporte', 'receita']];
+  const NOVAS = [['Vale-transporte', 'receita'], ['Doações', 'gasto'], ['Dízimos e ofertas', 'gasto']];
   if ((S.categories || []).length) {
+    // "Doações e dízimo" virou duas: Doações (fica com o que já foi lançado) e Dízimos e ofertas (nova)
+    const velha = S.categories.find(c => c.name === 'Doações e dízimo');
+    if (velha && !S.categories.some(c => c.name === 'Doações')) {
+      await db.update('categories', velha.id, { name: 'Doações' }); await db.renameCategory('Doações e dízimo', 'Doações'); await reload();
+    }
     const falta = NOVAS.filter(([n]) => !S.categories.some(c => c.name === n) && !localStorage.getItem('cat-nova:' + n));
     if (!falta.length) return;
     await db.seedCategories(falta.map(([name, kind]) => ({ name, kind })));
@@ -1167,13 +1183,26 @@ document.addEventListener('change', e => {
   safe(async () => { await db.insert('categories', { name: nome, kind }); S.categories.push({ name: nome, kind, archived: false }); toast(`Categoria "${nome}" criada`); });
 });
 
+// junta a categoria "de" na "para": lançamentos, fixos, regras, metas e orçamentos passam para "para"; "de" é excluída
+async function juntarCategoria(de, para) {
+  const bDe = (S.budgets || []).find(b => b.category === de.name), bPara = (S.budgets || []).find(b => b.category === para.name);
+  if (bDe && bPara) await db.remove('budgets', bDe.id);      // a meta que fica é a da categoria que fica
+  await db.renameCategory(de.name, para.name);
+  await db.remove('categories', de.id);
+}
 function categoriasModal() {
   const metas = Object.fromEntries((S.budgets || []).map(b => [b.category, b.amount]));
+  const dup = L.categoriasDuplicadas(S.categories || []);
+  S.catDup = dup;
+  const usoCat = n => S.transactions.filter(t => t.category === n).length;
   const linha = c => `<li data-action="cat-edit" data-id="${c.id}"><span class="lead">${iconeCategoria(c.name, true)}<span>${esc(c.name)}</span></span>${metas[c.name] ? `<small>limite ${money(metas[c.name])}/mês</small>` : '<small class="muted">sem limite</small>'}</li>`;
   const grupo = kind => catsAtivas().filter(c => c.kind === kind).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
   const arq = (S.categories || []).filter(c => c.archived);
   openModal(`<h2>Categorias e limites</h2>
     <p class="small muted">Toque numa categoria para renomear, pôr limite mensal ou arquivar. O limite vira meta na tela Início.</p>
+    ${dup.length ? `<div class="card alert dup"><p class="small"><b>Encontrei ${dup.length} categoria${dup.length > 1 ? 's' : ''} repetida${dup.length > 1 ? 's' : ''}.</b> Ao juntar, os lançamentos, fixos, regras e metas passam para a da direita e a da esquerda é excluída.</p>
+      <ul class="list">${dup.map((d, i) => `<li><span>${esc(d.de.name)} <small>(${usoCat(d.de.name)})</small> → <b>${esc(d.para.name)}</b> <small>(${usoCat(d.para.name)})</small></span><button class="small" type="button" data-action="cat-juntar" data-v="${i}">Juntar</button></li>`).join('')}</ul>
+      ${dup.length > 1 ? `<button class="primary" type="button" data-action="cat-juntar" data-v="todas">Juntar todas</button>` : ''}</div>` : ''}
     <button class="primary" type="button" data-action="cat-new">Nova categoria</button>
     <h3 class="sub">Gastos</h3><ul class="list">${grupo('gasto').map(linha).join('')}</ul>
     <h3 class="sub">Receitas</h3><ul class="list">${grupo('receita').map(linha).join('')}</ul>
@@ -1188,8 +1217,17 @@ function categoriaForm(c = {}) {
     <label class="klim">Limite por mês (opcional)<input name="limite" inputmode="decimal" placeholder="Sem limite" value="${meta ? String(meta.amount).replace('.', ',') : ''}"></label>
     ${!nova ? '<p class="small muted">Ao renomear, todos os lançamentos, fixos e regras com esta categoria passam a usar o novo nome.</p>' : ''}
     <button class="primary" value="salvar">Salvar</button>
-    ${!nova ? `<button class="ghost ${c.archived ? '' : 'danger'}" value="arquivar" formnovalidate>${c.archived ? 'Reativar' : 'Arquivar (some das listas)'}</button>` : ''}
+    ${!nova ? `<button class="ghost ${c.archived ? '' : 'danger'}" value="arquivar" formnovalidate>${c.archived ? 'Reativar' : 'Arquivar (some das listas)'}</button>
+      <details class="juntar"><summary>Juntar com outra categoria</summary>
+        <p class="small muted">Tudo de "${esc(c.name)}" passa para a escolhida, e "${esc(c.name)}" é excluída.</p>
+        <select name="juntar"><option value="">Escolha a categoria que fica</option>${(S.categories || []).filter(x => x.id !== c.id && x.kind === c.kind && !x.archived).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
+        <button class="danger" value="juntar" formnovalidate>Juntar e excluir "${esc(c.name)}"</button></details>` : ''}
   </form>`, async fd => {
+    if (fd._submitter === 'juntar') {
+      const para = (S.categories || []).find(x => x.id === fd.juntar); if (!para) throw new Error('Escolha a categoria que fica.');
+      if (!await ask(`Juntar "${c.name}" em "${para.name}"? "${c.name}" será excluída.`)) return;
+      await juntarCategoria(c, para); toast(`"${c.name}" juntada em "${para.name}"`); await reload(); setTimeout(categoriasModal, 50); return;
+    }
     if (fd._submitter === 'arquivar') { await db.update('categories', c.id, { archived: !c.archived }); await reload(); setTimeout(categoriasModal, 50); return; }
     const nome = fd.nome.trim().replace(/\s+/g, ' ');
     if (L.MOVIMENTACOES.includes(nome)) throw new Error('Esse nome é reservado.');
@@ -1268,6 +1306,9 @@ function recForm(r = {}) {
     <label>Descrição<input name="desc" required value="${esc(r.description || '')}" placeholder="Ex.: Aluguel, Salário, Escola"></label>
     <div class="grid2"><label>Valor<input name="valor" inputmode="decimal" required value="${r.amount != null ? String(r.amount).replace('.', ',') : ''}"></label>
     <label>Dia do mês<input name="day" type="number" min="1" max="31" required value="${r.day || ''}"></label></div>
+    ${novo ? `<div class="grid2"><label>Parcelas <small class="muted">(se houver)</small><input name="parc" type="number" min="2" max="120" inputmode="numeric" placeholder="Todo mês"></label>
+    <label>1ª parcela em<input name="mes0" type="month" value="${L.monthKey(L.todayISO())}"></label></div>
+    <p class="small muted parc-nota">Com parcelas, o app agenda uma por mês com o valor acima ("(1/10)", "(2/10)"…) e para na última. Vazio = repete todo mês.</p>` : ''}
     <label>Conta / cartão (de quem é)<select name="acc">${accOptions(defAcc, accs)}</select></label>
     <label>Categoria${catSelect({ value: r.category || '', tipo: r.kind === 'receita' ? 'receita' : 'gasto' })}</label>
     <label class="check"><input type="checkbox" name="active" ${r.active !== false ? 'checked' : ''}> Ativo</label>
@@ -1281,6 +1322,14 @@ function recForm(r = {}) {
     }
     const row = { kind: fd.kind, description: fd.desc.trim(), amount: Math.abs(L.parseMoney(fd.valor)), day: parseInt(fd.day, 10),
       account_id: fd.acc, category: fd.cat.trim() || (fd.kind === 'receita' ? 'Salário' : null), active: !!fd.active };
+    const n = parseInt(fd.parc || '0', 10);
+    if (novo && n >= 2) {
+      if (!row.amount) throw new Error('Informe o valor da parcela.');
+      if (!/^\d{4}-\d{2}$/.test(fd.mes0 || '')) throw new Error('Informe o mês da 1ª parcela.');
+      await db.insert('transactions', L.parcelasFixas({ account_id: row.account_id, description: row.description, valor: row.amount, dia: row.day, mk0: fd.mes0, n, kind: row.kind, category: row.category }));
+      toast(`${n} parcelas agendadas de ${L.monthLabel(fd.mes0)} a ${L.monthLabel(L.addMonthKey(fd.mes0, n - 1))}`, 4500);
+      return;
+    }
     if (novo) await db.insert('recurring', row);
     else {
       await db.update('recurring', r.id, row);
@@ -1431,6 +1480,15 @@ function onClick(e) {
     case 'pay': payForm(accById(el.dataset.card), v); break;
     case 'import': importForm(); break;
     case 'conc-tudo': go(conciliarTudo); break;
+    case 'cat-juntar': go(async () => {
+      const lista = v === 'todas' ? (S.catDup || []) : [(S.catDup || [])[+v]].filter(Boolean);
+      if (!lista.length) return;
+      if (!await ask(lista.length > 1 ? `Juntar ${lista.length} pares de categorias? As da esquerda serão excluídas e tudo passa para as do plural.` : `Juntar "${lista[0].de.name}" em "${lista[0].para.name}"? "${lista[0].de.name}" será excluída e tudo passa para "${lista[0].para.name}".`)) return;
+      for (const d of lista) await juntarCategoria(d.de, d.para);
+      toast(`${lista.length} categoria${lista.length > 1 ? 's' : ''} juntada${lista.length > 1 ? 's' : ''}`); await reload(); categoriasModal();
+    }); break;
+    case 'inicio-mes': { const hoje = L.monthKey(L.todayISO()); S.inicioMes = +v === 0 ? hoje : L.addMonthKey(S.inicioMes || hoje, +v); if (S.inicioMes > hoje) S.inicioMes = hoje; render(); scrollTo(0, 0); break; }
+    case 'cat-mes': S.view = 'lancamentos'; S.month = S.inicioMes || L.monthKey(L.todayISO()); S.busca = ''; S.fAcc = ''; S.fCat = v === 'Sem categoria' ? '__sem' : v; render(); scrollTo(0, 0); break;
     case 'olho': S.ocultar = !S.ocultar; localStorage.setItem('ocultar-valores', S.ocultar ? '1' : ''); el.innerHTML = svg(OLHO[S.ocultar ? 1 : 0]); render(); break;
     case 'dobra': { const sec = el.closest('section'); const f = !sec.classList.contains('fechada'); sec.classList.toggle('fechada', f); f ? DOBRAS.add(v) : DOBRAS.delete(v); localStorage.setItem('inicio-fechados', JSON.stringify([...DOBRAS])); break; }
     case 'conc-filtro': S.concFiltro = v; render(); break;

@@ -317,3 +317,15 @@ h3.lead { gap: .55rem; }
 .top-acoes { flex: none; }
 .top .tag { display: none; } .demo .top .tag { display: inline; }
 @media (max-width: 380px) { .top .seg button { padding: .38rem .5rem; font-size: .8rem; } .olho { width: 34px; height: 34px; } }
+.voltar-mes { display: block; margin: -.3rem auto .7rem; }
+.monthnav button:disabled { opacity: .35; }
+.bar[data-action] { cursor: pointer; }
+.bar .lead { gap: .45rem; } .bar .lead .ico.sm { width: 26px; height: 26px; border-radius: 8px; } .bar .lead .ico.sm svg { width: 15px; height: 15px; }
+.kpi small + small, .kpi b + small { display: block; margin-top: .15rem; color: var(--muted); font-size: .72rem; }
+.bar[data-action] { grid-template-columns: 9.6rem 1fr auto; } .bar .lead > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dup { margin: 0 0 .9rem; } .dup .list li { gap: .5rem; } .dup .primary { width: 100%; margin-top: .4rem; }
+details.juntar { margin-top: .8rem; } details.juntar summary { font-size: .85rem; color: var(--muted); cursor: pointer; } details.juntar select, details.juntar button { margin-top: .5rem; width: 100%; }
+input[type=month] { display: flex; align-items: center; text-align: left; }
+input[type=month]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+input[type=month]::-webkit-calendar-picker-indicator { filter: invert(.7); opacity: .8; }
+.parc-nota { margin: -.35rem 0 .8rem; }

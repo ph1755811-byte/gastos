@@ -58,6 +58,7 @@ const D = {
   setas: '<path d="M4 8h15l-4-4M20 16H5l4 4"/>',
   cartao: '<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19M6 15h4"/>',
   etiqueta: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8" r="1.2"/>',
+  igreja: '<path d="M12 2v5M9.5 4.5h5M5 21V12l7-5 7 5v9M10 21v-5h4v5M3 21h18"/>',
   carteira: '<path d="M4 7h15a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12"/><path d="M16 13.5h.01"/>',
 };
 
@@ -86,7 +87,7 @@ const CAT = {
   'Pets': ['pata', 'pet'],
   'Compras': ['sacola', 'compras'], 'Vestuário': ['camiseta', 'compras'], 'Eletrônicos': ['notebook', 'compras'], 'Presentes': ['presente', 'compras'],
   'Assinaturas': ['repetir', 'lazer'], 'Streaming': ['play', 'lazer'], 'Lazer': ['ingresso', 'lazer'], 'Viagem': ['aviao', 'lazer'],
-  'Doações e dízimo': ['coracao', 'lazer'],
+  'Doações': ['coracao', 'lazer'], 'Dízimos e ofertas': ['igreja', 'lazer'], 'Doações e dízimo': ['coracao', 'lazer'],
   'Material de construção': ['tijolo', 'obra'], 'Mão de obra': ['capacete', 'obra'], 'Projeto e taxas de obra': ['planta', 'obra'],
   'Impostos e taxas': ['recibo', 'fin'], 'Tarifas bancárias': ['banco', 'fin'], 'Juros e multas': ['porcento', 'fin'],
   'Empréstimos e financiamentos': ['dinheiro', 'fin'], 'Seguros': ['escudo', 'fin'], 'Outros': ['etiqueta', 'fin'],
@@ -112,7 +113,7 @@ const PISTAS = [
   [/roupa|vestu|cal[çc]ado|t[eê]nis/i, 'camiseta', 'compras'], [/eletr[oô]n|celular|computad|inform/i, 'notebook', 'compras'],
   [/presente|anivers/i, 'presente', 'compras'], [/compra|shopping|loja/i, 'sacola', 'compras'],
   [/assinat/i, 'repetir', 'lazer'], [/stream|netflix|spotify|m[uú]sica|filme/i, 'play', 'lazer'], [/viag|hotel|passag|f[eé]rias/i, 'aviao', 'lazer'],
-  [/lazer|cinema|show|passeio|festa|divers/i, 'ingresso', 'lazer'], [/d[ií]zimo|doa[çc]|igreja|ofert/i, 'coracao', 'lazer'],
+  [/lazer|cinema|show|passeio|festa|divers/i, 'ingresso', 'lazer'], [/d[ií]zimo|igreja|ofert/i, 'igreja', 'lazer'], [/doa[çc]/i, 'coracao', 'lazer'],
   [/obra|constru|reforma|material/i, 'tijolo', 'obra'], [/pedreiro|m[aã]o de obra|pintor|eletricist|encanad/i, 'capacete', 'obra'],
   [/imposto|taxa|tribut|darf|das\b/i, 'recibo', 'fin'], [/juro|multa/i, 'porcento', 'fin'], [/empr[eé]st|financ|cons[oó]rcio/i, 'dinheiro', 'fin'],
   [/invest|poupan|a[çc][oõ]es|cdb|tesouro/i, 'grafico', 'fin'], [/banco|tarifa/i, 'banco', 'fin'],
@@ -131,7 +132,7 @@ function categoria(nome) {
 const LOJAS = [
   [/\buber\s?\*?\s?eats/i, 'ubereats.com', '#06c167'], [/\buber\b/i, 'uber.com', '#000000'], [/(^|[^\d])99\s?(app|pop|taxi|t[aá]xi|food|tecnologia|\*)/i, '99app.com', '#ffdd00'],
   [/\bcabify/i, 'cabify.com', '#7145d6'], [/i\s?food|\bifd\*/i, 'ifood.com.br', '#ea1d2c'], [/\brappi/i, 'rappi.com.br', '#ff441f'],
-  [/z[eé] delivery/i, 'ze.delivery', '#ffc700'], [/\bkeeta/i, 'keeta.com', '#ffd100'],
+  [/z[eé] delivery/i, 'ze.delivery', '#ffc700'], [/keeta/i, 'keeta-global.com', '#ffd100'],
   [/mercado ?livre|mercadolivre|\bmeli\b/i, 'mercadolivre.com.br', '#ffe600'], [/mercado ?pago|mercadopago/i, 'mercadopago.com.br', '#00b1ea'],
   [/amazon ?prime|prime ?video/i, 'primevideo.com', '#00a8e1'], [/amazon|amzn/i, 'amazon.com.br', '#ff9900'],
   [/shopee/i, 'shopee.com.br', '#ee4d2d'], [/aliexpress/i, 'aliexpress.com', '#e43225'], [/\bshein/i, 'shein.com', '#000000'], [/\btemu\b/i, 'temu.com', '#fb7701'],

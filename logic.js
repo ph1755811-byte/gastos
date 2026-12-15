@@ -15,7 +15,7 @@ export const CATEGORIAS_PADRAO = {
     // família e educação
     'Educação', 'Escola', 'Cursos', 'Filhos', 'Creche e babá', 'Pets',
     // compras e lazer
-    'Compras', 'Vestuário', 'Eletrônicos', 'Assinaturas', 'Streaming', 'Lazer', 'Viagem', 'Presentes', 'Doações e dízimo',
+    'Compras', 'Vestuário', 'Eletrônicos', 'Assinaturas', 'Streaming', 'Lazer', 'Viagem', 'Presentes', 'Doações', 'Dízimos e ofertas',
     // obra
     'Móveis e planejados', 'Material de construção', 'Mão de obra', 'Projeto e taxas de obra',
     // financeiro
@@ -668,13 +668,27 @@ const DICIONARIO = [
   [/\b(infantil|brinquedo|brinquedos|ri happy|pbkids|baby|bebe)\b/, 'Filhos'],
   [/\b(diarista|faxina|faxineira|passadeira)\b/, 'Diarista'],
   [/\b(pedreiro|encanador|eletricista|pintor|gesseiro|azulejista|serralheiro|vidraceiro|marceneiro|servente|mao de obra)\b/, 'Mão de obra'],
-  [/\b(igreja|dizimo|oferta|doacao|vakinha)\b/, 'Doações e dízimo'],
+  [/\b(igreja|paroquia|dizimo|dizimos|oferta|ofertas|congregacao|assembleia de deus|ministerio)\b/, 'Dízimos e ofertas'],
+  [/\b(doacao|doacoes|vakinha|vaquinha|abrinq|unicef|msf|medicos sem fronteiras|cruz vermelha|apoia\.se|catarse)\b/, 'Doações'],
   [/\b(seguro|seguradora|porto seguro|azul seguros|tokio marine|mapfre|allianz)\b/, 'Seguros'],
   [/\b(tarifa|anuidade|pacote de servicos|cesta de servicos)\b/, 'Tarifas bancárias'],
   [/\b(juros|multa|iof|encargos|mora)\b/, 'Juros e multas'],
   [/\b(darf|gps|das |simples nacional|receita federal|imposto|tributo)\b/, 'Impostos e taxas'],
   [/\b(emprestimo|financiamento|consorcio|parcela do contrato)\b/, 'Empréstimos e financiamentos'],
 ];
+// Padrões fixos (pedido da família): iFood/Keeta/Uber Eats → Delivery; Uber/99 → categoria do Uber.
+// Se a casa usa outro nome (ex.: "Uber"), vale a categoria que tiver a palavra.
+export const FIXOS = [
+  [/ifood|\bifd\b|keeta|uber ?eats/, 'Delivery', ['delivery']],
+  [/\buber\b|(^|[^\d])99 ?(app|pop|taxi|tecnologia|\*)|99app|^99 /, 'Uber e táxi', ['uber', 'taxi']],
+];
+export function categoriaFixa(desc, categorias) {
+  const d = ' ' + semAcento(desc) + ' ';
+  const f = FIXOS.find(([re]) => re.test(d)); if (!f) return null;
+  const [, alvo, apelidos] = f;
+  if (!categorias || categorias.includes(alvo)) return alvo;
+  return categorias.find(c => apelidos.some(a => semAcento(c).includes(a))) || null;
+}
 // movimentações do próprio dinheiro (não são gasto nem receita)
 const MOV_FATURA = /\b(pagamento (d[aeo] )?fatura|pagamento recebido|pgto fatura)\b/;
 const MOV_INVEST = /\b(aplicacao|resgate|rdb|cdb|caixinha|dinheiro guardado|dinheiro resgatado|investimento|tesouro direto|poupanca)\b/;
@@ -712,6 +726,9 @@ export function pessoaDoPix(desc) {
 export function sugerirCategoria(t, ctx = {}) {
   const key = t.merchant_key || merchantKey(t.description);
   const existe = c => c && (MOVIMENTACOES.includes(c) || !ctx.categorias || ctx.categorias.includes(c));
+  // padrão fixo da família: vale antes de regra e histórico
+  const fixo = t.amount < 0 && !pessoaDoPix(t.description) ? categoriaFixa(t.description, ctx.categorias) : null;
+  if (fixo) return { category: fixo, fonte: 'padrão' };
   const r = ctx.rules?.get(key); if (existe(r)) return { category: r, fonte: 'regra' };
   const h = ctx.historico?.get(key); if (existe(h)) return { category: h, fonte: 'histórico' };
   const d = ' ' + semAcento(t.description) + ' ';
@@ -776,4 +793,34 @@ export function previstosCandidatos(t, txs, dias = 20) {
 export function previstoProvavel(t, cands) {
   const p = cands[0];
   return p && Math.abs(diffDays(p.date, t.date)) <= 7 && Math.abs(Math.abs(p.amount) - Math.abs(t.amount)) <= Math.abs(p.amount) * 0.25 ? p : null;
+}
+
+// ---------- categorias repetidas (singular x plural, maiúsculas, acentos) ----------
+const normCat = s => semAcento(s).replace(/\s+/g, ' ').trim();
+const plurais = n => [n + 's', n + 'es', n.replace(/l$/, 'is'), n.replace(/ao$/, 'oes'), n.replace(/m$/, 'ns'), n.replace(/ao$/, 'aes')];
+/** Pares a juntar: { de, para } — sempre fica a do plural (ou, se iguais, a ativa/mais antiga). */
+export function categoriasDuplicadas(cats) {
+  const out = [], usados = new Set();
+  const ativos = [...cats].sort((a, b) => (a.archived ? 1 : 0) - (b.archived ? 1 : 0));
+  for (const a of ativos) {
+    if (usados.has(a.id)) continue;
+    const na = normCat(a.name);
+    for (const b of ativos) {
+      if (b.id === a.id || usados.has(b.id) || b.kind !== a.kind) continue;
+      const nb = normCat(b.name);
+      if (nb === na) { out.push({ de: b, para: a }); usados.add(b.id); }
+      else if (plurais(na).includes(nb)) { out.push({ de: a, para: b }); usados.add(a.id); break; }
+      else if (plurais(nb).includes(na)) { out.push({ de: b, para: a }); usados.add(b.id); }
+    }
+  }
+  return out;
+}
+
+/** Fixo com prazo: n parcelas mensais de `valor`, no dia `dia`, a partir do mês `mk0` (YYYY-MM). */
+export function parcelasFixas({ account_id, description, valor, dia, mk0, n, kind = 'despesa', category = null }) {
+  return Array.from({ length: n }, (_, i) => {
+    const mk = addMonthKey(mk0, i);
+    return { account_id, date: dayInMonth(mk, dia), description: `${description} (${i + 1}/${n})`, merchant_key: merchantKey(description),
+      amount: kind === 'receita' ? Math.abs(valor) : -Math.abs(valor), category, status: 'previsto', source: 'agenda', installment: `${i + 1}/${n}` };
+  });
 }
