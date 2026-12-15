@@ -577,8 +577,24 @@ function viewFixos() {
   const st = r => { const t = S.transactions.find(t => t.recurring_id === r.id && t.ref_month === mk); return !t ? '' : t.status === 'previsto' ? '<i class="b prev">previsto</i>' : '<i class="b ok">✓ este mês</i>'; };
   const li = r => `<li data-action="rec-edit" data-id="${r.id}" class="${r.active ? '' : 'off'}"><span>dia ${r.day} · <b>${esc(r.description)}</b><br><small>${esc(accById(r.account_id)?.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(accById(r.account_id)?.owner_id)) : ''} · ${esc(r.category || '')}</small> ${st(r)}</span><b class="${r.kind === 'receita' ? 'pos' : 'neg'}">${money(r.kind === 'receita' ? r.amount : -r.amount)}</b></li>`;
   const rec = recs.filter(r => r.kind === 'receita'), desp = recs.filter(r => r.kind === 'despesa');
+  // fixos com número de parcelas: viram contas a pagar mês a mês, mas aparecem aqui agrupados
+  const parc = new Map();
+  for (const t of S.transactions) {
+    if (t.source !== 'agenda' || !t.installment || !ids.has(t.account_id)) continue;
+    const base = t.description.replace(/\s*\(\d+\/\d+\)\s*$/, ''), k = t.account_id + '|' + base + '|' + t.installment.split('/')[1];
+    if (!parc.has(k)) parc.set(k, { base, conta: accById(t.account_id), n: +t.installment.split('/')[1], itens: [] });
+    parc.get(k).itens.push(t);
+  }
+  const parcs = [...parc.values()].map(g => { const pend = g.itens.filter(t => t.status === 'previsto').sort((a, b) => a.date.localeCompare(b.date));
+    return { ...g, pend, pagas: g.n - pend.length, prox: pend[0], falta: -sum(pend.map(t => t.amount)), valor: g.itens[0].amount }; })
+    .filter(g => g.pend.length).sort((a, b) => a.prox.date.localeCompare(b.prox.date));
+  const liP = g => `<li data-action="edit" data-id="${g.prox.id}"><span>dia ${+g.prox.date.slice(8)} · <b>${esc(g.base)}</b><br><small>${esc(g.conta?.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(g.conta?.owner_id)) : ''} · ${esc(g.itens[0].category || '')}</small>
+    <i class="b prev">${g.pagas}/${g.n} pagas · próxima ${L.fmtDate(g.prox.date)}</i><br><small class="muted">faltam ${money(g.falta)}</small></span><b class="${g.valor > 0 ? 'pos' : 'neg'}">${money(g.valor)}</b></li>`;
+  const parcCard = parcs.length ? `<section class="card"><div class="row"><h3>Parcelados</h3><b class="neg">${money(sum(parcs.filter(g => g.valor < 0).map(g => g.valor)))}/mês</b></div>
+    <ul class="list">${parcs.map(liP).join('')}</ul><p class="small muted">Cada parcela também aparece em Agenda → A pagar.</p></section>` : '';
   return `<section class="card"><div class="row"><h3>Recebimentos</h3><b class="pos">${money(sum(rec.filter(r => r.active).map(r => r.amount)))}</b></div><ul class="list">${rec.map(li).join('') || '<li class="muted">Cadastre salários e outras entradas do mês.</li>'}</ul></section>
   <section class="card"><div class="row"><h3>Gastos fixos</h3><b class="neg">${money(-sum(desp.filter(r => r.active).map(r => r.amount)))}</b></div><ul class="list">${desp.map(li).join('') || '<li class="muted">Aluguel, luz, internet, escola, assinaturas…</li>'}</ul></section>
+  ${parcCard}
   <button class="primary block" data-action="rec-new">+ Novo fixo ou recebimento</button>`;
 }
 
