@@ -388,8 +388,10 @@ function extratoFiltrados() {
   if (S.scope === 'casa' && S.owner !== 'todos') tx = tx.filter(t => ownerOf(t) === S.owner);
   if (S.fCat) tx = tx.filter(t => S.fCat === '__sem' ? !t.category : t.category === S.fCat);
   if (S.fAcc) tx = tx.filter(t => t.account_id === S.fAcc);
-  if (q) tx = tx.filter(t => normTxt([t.description, t.category, accById(t.account_id)?.name, memberName(ownerOf(t)), projName(t.project_id),
-    String(Math.abs(t.amount)).replace('.', ','), money(Math.abs(t.amount))].join(' ')).includes(q));
+  // todas as palavras, em qualquer ordem ("joao pix" acha "Transferência enviada pelo Pix - JOÃO")
+  const palavras = q.split(/\s+/).filter(Boolean);
+  if (q) tx = tx.filter(t => { const alvo = normTxt([t.description, t.category, accById(t.account_id)?.name, memberName(ownerOf(t)), projName(t.project_id),
+    String(Math.abs(t.amount)).replace('.', ','), money(Math.abs(t.amount))].join(' ')); return palavras.every(p => alvo.includes(p)); });
   return tx.sort((a, b) => b.date.localeCompare(a.date) || (b.created_at || '').localeCompare(a.created_at || ''));
 }
 function extratoResultado() {
@@ -405,7 +407,7 @@ function extratoResultado() {
     return `<div class="dia"><span>${sem}, ${L.fmtDate(d)}${S.busca ? `/${String(y).slice(2)}` : ''}</span><b class="${tot < 0 ? 'neg' : tot > 0 ? 'pos' : 'muted'}">${tot ? money(tot) : '—'}</b></div><ul class="txlist">${ts.map(t => txRow(t)).join('')}</ul>`;
   }).join('');
   return `<div class="grid2"><div class="card kpi"><small>Entradas</small><b class="pos">${money(ent)}</b></div><div class="card kpi"><small>Gastos</small><b class="neg">${money(sai)}</b></div></div>
-    ${S.busca ? `<p class="small muted">${tx.length} resultado(s) em todos os meses</p>` : ''}
+    ${S.busca ? `<p class="small muted">${tx.length} resultado(s) procurando em <b>todos os meses</b>${tx.length ? ` · de ${L.fmtDate(tx.at(-1).date)}/${tx.at(-1).date.slice(2, 4)} a ${L.fmtDate(tx[0].date)}/${tx[0].date.slice(2, 4)}` : ''}${S.scope !== 'casa' ? ' · só nas suas contas (toque em "Da casa" para incluir todos)' : ''}</p>` : ''}
     <div class="card txlist">${blocos || `<p class="muted pad">${S.busca || S.fCat || S.fAcc ? 'Nada encontrado com esses filtros.' : 'Nenhum lançamento neste mês.'}</p>`}</div>`;
 }
 function viewLancamentos() {
