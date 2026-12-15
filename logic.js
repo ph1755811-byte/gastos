@@ -1,11 +1,31 @@
 // Regras de negócio puras (sem tela, sem banco) — testáveis com Node.
 
-export const CATEGORIAS = [
-  'Mercado', 'Restaurante', 'Delivery', 'Padaria', 'Transporte', 'Combustível', 'Moradia',
-  'Contas da casa', 'Saúde', 'Farmácia', 'Educação', 'Filhos', 'Lazer', 'Compras', 'Vestuário',
-  'Assinaturas', 'Móveis e planejados', 'Material de construção', 'Mão de obra', 'Projeto e taxas de obra', 'Pets', 'Viagem', 'Presentes', 'Impostos e taxas', 'Salário', 'Outras receitas',
-  'Transferência', 'Pagamento de fatura', 'Investimentos', 'Outros',
-];
+// Categorias padrão (cada casa pode criar, renomear, arquivar e pôr limite nas suas — tabela "categories")
+export const CATEGORIAS_PADRAO = {
+  gasto: [
+    // alimentação
+    'Mercado', 'Padaria', 'Açougue', 'Hortifruti', 'Restaurante', 'Delivery', 'Lanches e café', 'Bares',
+    // casa
+    'Moradia', 'Aluguel', 'Condomínio', 'IPTU', 'Energia', 'Água', 'Gás', 'Internet', 'Celular', 'Contas da casa',
+    'Manutenção da casa', 'Limpeza e higiene', 'Diarista', 'Casa e decoração', 'Eletrodomésticos',
+    // transporte
+    'Transporte', 'Uber e táxi', 'Combustível', 'Estacionamento e pedágio', 'Manutenção do carro', 'Seguro do carro', 'IPVA e licenciamento',
+    // saúde e cuidados
+    'Saúde', 'Plano de saúde', 'Farmácia', 'Dentista', 'Academia', 'Beleza e cuidados',
+    // família e educação
+    'Educação', 'Escola', 'Cursos', 'Filhos', 'Creche e babá', 'Pets',
+    // compras e lazer
+    'Compras', 'Vestuário', 'Eletrônicos', 'Assinaturas', 'Streaming', 'Lazer', 'Viagem', 'Presentes', 'Doações e dízimo',
+    // obra
+    'Móveis e planejados', 'Material de construção', 'Mão de obra', 'Projeto e taxas de obra',
+    // financeiro
+    'Impostos e taxas', 'Tarifas bancárias', 'Juros e multas', 'Empréstimos e financiamentos', 'Seguros', 'Outros',
+  ],
+  receita: ['Salário', 'Adiantamento', 'Vale-alimentação', '13º e férias', 'Freelance e extras', 'Aluguel recebido', 'Rendimentos', 'Reembolso', 'Outras receitas'],
+};
+// Movimentações: não são gasto nem receita (só mudam o dinheiro de lugar) — fixas, não editáveis
+export const MOVIMENTACOES = ['Transferência', 'Pagamento de fatura', 'Investimentos'];
+export const CATEGORIAS = [...CATEGORIAS_PADRAO.gasto, ...CATEGORIAS_PADRAO.receita, ...MOVIMENTACOES];
 // Categorias que não contam como "gasto" (só movem dinheiro de um lugar para outro)
 export const NAO_GASTO = new Set(['Transferência', 'Pagamento de fatura', 'Investimentos']);
 
@@ -431,7 +451,7 @@ export function payCycles(paydays, txs, today, { antes = 5, depois = 1, contas =
 }
 
 // ---------- metas de orçamento por categoria ----------
-const RECEITAS = new Set(['Salário', 'Outras receitas']);
+const RECEITAS = new Set(CATEGORIAS_PADRAO.receita);
 export const CATEGORIAS_GASTO = CATEGORIAS.filter(c => !NAO_GASTO.has(c) && !RECEITAS.has(c));
 export const CATEGORIAS_OBRA = new Set(['Móveis e planejados', 'Material de construção', 'Mão de obra', 'Projeto e taxas de obra']);
 
@@ -456,11 +476,11 @@ export function budgetProgress(budgets, txs, mk, today) {
 }
 
 /** Média mensal por categoria nos últimos `meses` meses fechados — base para sugerir metas. */
-export function categoryAverages(txs, today, meses = 3) {
+export function categoryAverages(txs, today, meses = 3, receitas = RECEITAS) {
   const mk = monthKey(today), soma = {}, comDados = new Set();
   for (const t of txs) {
     // gastos de obra/orçamento são pontuais e têm controle próprio: não entram na média do dia a dia
-    if (t.status === 'previsto' || !t.category || NAO_GASTO.has(t.category) || RECEITAS.has(t.category) || t.project_id || t.quote_id || CATEGORIAS_OBRA.has(t.category)) continue;
+    if (t.status === 'previsto' || !t.category || NAO_GASTO.has(t.category) || receitas.has(t.category) || t.project_id || t.quote_id || CATEGORIAS_OBRA.has(t.category)) continue;
     const k = monthKey(t.date);
     if (k >= mk || k < addMonthKey(mk, -meses)) continue;
     comDados.add(k);
@@ -584,7 +604,13 @@ export function parseAssistente(texto, ctx) {
   // categoria: regra aprendida > palavras-chave > receita genérica
   const key = merchantKey(out.description);
   let cat = (ctx.ruleCat && desc && ctx.ruleCat(key)) || null;
+  if (!cat && ctx.categorias?.length) {
+    const alvo = ' ' + semAcento(texto) + ' ';
+    const achada = [...ctx.categorias].sort((a, b) => b.length - a.length).find(c => { const n = semAcento(c); return n.length >= 3 && alvo.includes(' ' + n + ' '); });
+    if (achada) cat = achada;
+  }
   if (!cat) { const alvo = ' ' + semAcento(texto) + ' '; for (const [re, c] of PALAVRAS_CATEGORIA) if (re.test(alvo)) { cat = c; break; } }
+  if (cat && ctx.categorias?.length && !ctx.categorias.includes(cat) && !MOVIMENTACOES.includes(cat)) cat = null;
   if (!cat && entrada) cat = 'Outras receitas';
   if (cat === 'Salário' && !entrada) cat = null;
   out.category = cat;

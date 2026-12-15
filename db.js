@@ -2,7 +2,9 @@
 import { CONFIG } from './config.js';
 
 export const isDemo = !CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_ANON_KEY || new URLSearchParams(location.search).has('demo');
-const TABLES = ['accounts', 'transactions', 'recurring', 'rules', 'projects', 'quotes', 'budgets'];
+const TABLES = ['accounts', 'transactions', 'recurring', 'rules', 'projects', 'quotes', 'budgets', 'categories'];
+// tabelas onde o nome da categoria aparece (para renomear em todo lugar)
+const COM_CATEGORIA = ['transactions', 'recurring', 'rules', 'budgets', 'quotes'];
 
 export async function createDB() {
   return isDemo ? new LocalDB() : await SupaDB.create();
@@ -53,9 +55,9 @@ class SupaDB {
     return out;
   }
   async loadAll() {
-    const [accounts, transactions, recurring, rules, projects, quotes, budgets, members] = await Promise.all([...TABLES.map(t => this.all(t)),
+    const [accounts, transactions, recurring, rules, projects, quotes, budgets, categories, members] = await Promise.all([...TABLES.map(t => this.all(t)),
       this.c.from('members').select('id,name,household_id').eq('household_id', this.hid).then(r => this.ok(r))]);
-    return { accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum), quotes: quotes.map(fixNum), budgets: budgets.map(fixNum), members };
+    return { accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum), quotes: quotes.map(fixNum), budgets: budgets.map(fixNum), categories, members };
   }
   async insert(table, rows) {
     rows = (Array.isArray(rows) ? rows : [rows]).map(r => ({ ...r, household_id: this.hid }));
@@ -69,6 +71,13 @@ class SupaDB {
   async insertRecurringIgnore(rows) {
     rows = rows.map(r => ({ ...r, household_id: this.hid }));
     this.ok(await this.c.from('transactions').upsert(rows, { onConflict: 'recurring_id,ref_month', ignoreDuplicates: true }));
+  }
+  async seedCategories(rows) {
+    rows = rows.map(r => ({ ...r, household_id: this.hid }));
+    this.ok(await this.c.from('categories').upsert(rows, { onConflict: 'household_id,name', ignoreDuplicates: true }));
+  }
+  async renameCategory(antigo, novo) {
+    for (const t of COM_CATEGORIA) this.ok(await this.c.from(t).update({ category: novo }).eq('household_id', this.hid).eq('category', antigo));
   }
   async updateHousehold(patch) { this.ok(await this.c.from('households').update(patch).eq('id', this.hid)); }
   async updateMe(patch) { const u = await this.user(); this.ok(await this.c.from('members').update(patch).eq('id', u.id)); }
@@ -117,7 +126,7 @@ class LocalDB {
     this.s = {
       household: { id: hid, admin_id: me, name: 'Nossa casa', invite_code: 'DEMO1234' },
       members: [{ id: me, household_id: hid, name: 'Você', ingest_token: 'demo' }, { id: esposa, household_id: hid, name: 'Esposa', ingest_token: 'demo2' }],
-      accounts: [], transactions: [], recurring: [], rules: [], projects: [], quotes: [], budgets: [],
+      accounts: [], transactions: [], recurring: [], rules: [], projects: [], quotes: [], budgets: [], categories: [],
     };
     this.save();
   }
@@ -125,7 +134,16 @@ class LocalDB {
   async user() { return { id: this.s.members[0].id }; }
   async signOut() {}
   async loadProfile() { return { me: this.s.members[0], household: this.s.household, members: this.s.members }; }
-  async loadAll() { this.s.budgets ||= []; return structuredClone({ accounts: this.s.accounts, transactions: this.s.transactions, recurring: this.s.recurring, rules: this.s.rules, projects: this.s.projects, quotes: this.s.quotes, budgets: this.s.budgets }); }
+  async loadAll() { this.s.budgets ||= []; this.s.categories ||= []; return structuredClone({ accounts: this.s.accounts, transactions: this.s.transactions, recurring: this.s.recurring, rules: this.s.rules, projects: this.s.projects, quotes: this.s.quotes, budgets: this.s.budgets, categories: this.s.categories }); }
+  async seedCategories(rows) {
+    const tem = new Set(this.s.categories.map(c => c.name));
+    this.s.categories.push(...rows.filter(r => !tem.has(r.name)).map(r => ({ id: uuid(), household_id: this.s.household.id, archived: false, ...r })));
+    this.save();
+  }
+  async renameCategory(antigo, novo) {
+    for (const t of COM_CATEGORIA) for (const r of this.s[t] || []) if (r.category === antigo) r.category = novo;
+    this.save();
+  }
   async insert(table, rows) {
     rows = (Array.isArray(rows) ? rows : [rows]).map(r => ({
       id: uuid(), household_id: this.s.household.id, created_at: new Date().toISOString(),

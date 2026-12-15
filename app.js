@@ -2,7 +2,7 @@ import { createDB, isDemo } from './db.js';
 import * as L from './logic.js';
 import { seedDemo } from './demo.js';
 
-const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], quote: null, orcObra: 'todas' };
+const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas' };
 let db;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -60,6 +60,7 @@ async function afterLogin() {
   if (!p.me) return renderOnboarding();
   Object.assign(S, p);
   await reload();
+  await garantirCategorias();
   await ensureRecurring();
   renderShell(); render();
   if (S.mostrarConvite) { S.mostrarConvite = false; conviteModal(); }
@@ -147,7 +148,17 @@ function conviteModal() {
 }
 
 // ================================================================ estrutura
-const TABS = [['inicio', '🏠', 'Início'], ['lancamentos', '📋', 'Extrato'], ['conciliar', '✅', 'Conciliar'], ['agenda', '📅', 'Agenda'], ['orcamentos', '📄', 'Orçamentos'], ['mais', '⚙️', 'Mais']];
+// ícones de linha (estilo iOS)
+const ICON = {
+  inicio: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>',
+  lancamentos: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  conciliar: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16.5 9.5"/>',
+  agenda: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  orcamentos: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+  mais: '<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>',
+};
+const svg = (d, vb = '0 0 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
+const TABS = [['inicio', 'Início'], ['lancamentos', 'Extrato'], ['conciliar', 'Conciliar'], ['agenda', 'Agenda'], ['orcamentos', 'Orçamentos'], ['mais', 'Mais']];
 function renderShell() {
   document.body.innerHTML = `
   <header class="top">
@@ -155,10 +166,9 @@ function renderShell() {
     <div class="seg" id="scope"><button data-action="scope" data-v="minhas">Minhas</button><button data-action="scope" data-v="casa">Da casa</button></div>
   </header>
   <main id="view"></main>
-  <button class="fab" data-action="add" aria-label="Novo lançamento">+</button>
-  <nav class="tabs">${TABS.map(([k, i, t]) => `<button data-action="tab" data-v="${k}"><span>${i}</span>${t}<b class="badge" id="b-${k}"></b></button>`).join('')}</nav>
+  <button class="fab" data-action="add" aria-label="Novo lançamento">${svg('<path d="M12 5v14M5 12h14"/>')}</button>
+  <nav class="tabs">${TABS.map(([k, t]) => `<button data-action="tab" data-v="${k}">${svg(ICON[k])}${t}<b class="badge" id="b-${k}"></b></button>`).join('')}</nav>
   <div id="modal" class="modal hidden"></div><div id="toast" class="toast"></div>
-  <datalist id="cats">${L.CATEGORIAS.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
   <datalist id="itens">${L.ITENS_OBRA.map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
   document.addEventListener('click', onClick);
 }
@@ -222,10 +232,10 @@ function txRow(t, extra = '') {
     t.status === 'a_conciliar' ? '<i class="b pend">a conciliar</i>' : '',
     t.external_id ? '<i class="b ok" title="Confirmado pelo banco">✓ banco</i>' : '',
     t.source === 'atalho' ? '<i class="b">⚡ Apple Pay</i>' : '',
-    t.source === 'openfinance' ? '<i class="b">🏦 Open Finance</i>' : '',
+    t.source === 'openfinance' ? '<i class="b">Open Finance</i>' : '',
     t.private ? '<i class="b">🔒</i>' : '',
-    t.project_id ? `<i class="b obra">🏗️ ${esc(projName(t.project_id) || 'obra')}</i>` : '',
-    t.quote_id ? '<i class="b">📄 orçamento</i>' : '',
+    t.project_id ? `<i class="b obra">${esc(projName(t.project_id) || 'obra')}</i>` : '',
+    t.quote_id ? '<i class="b">orçamento</i>' : '',
   ].join('');
   return `<li class="tx" data-action="edit" data-id="${t.id}">
     <div class="tx-main"><strong>${esc(t.description || '(sem descrição)')}</strong>
@@ -345,7 +355,7 @@ function viewInicio() {
 
   return `
   ${assistenteBox()}
-  ${alerts.length ? `<section class="card alert"><h3>⚠️ Alertas de gastos</h3><ul>${alerts.slice(0, 4).map(a => `<li class="${a.nivel}">${esc(a.texto)}</li>`).join('')}</ul>
+  ${alerts.length ? `<section class="card alert"><h3>Alertas de gastos</h3><ul>${alerts.slice(0, 4).map(a => `<li class="${a.nivel}">${esc(a.texto)}</li>`).join('')}</ul>
     ${'Notification' in window && Notification.permission === 'default' ? '<button class="ghost small" data-action="notif">Avisar por notificação</button>' : ''}</section>` : ''}
   ${ciclosCard()}
   ${metasCard()}
@@ -355,7 +365,7 @@ function viewInicio() {
     <div class="card kpi"><small>Gastos em ${L.monthLabel(mk).split(' ')[0]}</small><b>${money(totGasto)}</b></div>
     <div class="card kpi"><small>Entradas no mês</small><b class="pos">${money(entradas)}</b></div>
   </section>
-  ${pend ? `<button class="card banner" data-action="tab" data-v="conciliar">✅ ${pend} lançamento${pend > 1 ? 's' : ''} para conciliar →</button>` : ''}
+  ${pend ? `<button class="card banner" data-action="tab" data-v="conciliar">${pend} lançamento${pend > 1 ? 's' : ''} para conciliar →</button>` : ''}
   <section class="card"><h3>Contas</h3><ul class="list">${contas.map(a => `<li data-action="account-edit" data-id="${a.id}"><span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span><b class="${balance(a) < 0 ? 'neg' : ''}">${money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma conta</li>'}</ul></section>
   <section class="card"><h3>Faturas</h3><ul class="list">${cards.map(c => { const i = invoices(c).find(x => x.status === 'aberta') || invoices(c).at(-1); return `<li data-action="agenda" data-v="cartoes"><span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}<br><small>aberta · vence ${L.fmtDate(i.dueDate)}</small></span><b>${money(i.total)}</b></li>`; }).join('') || '<li class="muted">Nenhum cartão</li>'}</ul></section>
   ${obrasResumo()}
@@ -407,7 +417,7 @@ function viewLancamentos() {
     <input type="search" id="busca" placeholder="🔎 Buscar (ex.: pedreiro, ifood, 45,90)" value="${esc(S.busca || '')}" autocomplete="off" enterkeyhint="search">
     <div class="grid2">
       <select id="fcat"><option value="">Todas as categorias</option><option value="__sem" ${S.fCat === '__sem' ? 'selected' : ''}>Sem categoria</option>${usadas.map(c => `<option ${S.fCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-      <select id="facc2"><option value="">Todas as contas</option>${contas.map(a => `<option value="${a.id}" ${S.fAcc === a.id ? 'selected' : ''}>${a.kind === 'cartao' ? '💳' : '🏦'} ${esc(a.name)}${S.scope === 'casa' ? ' · ' + esc(memberName(a.owner_id)) : ''}</option>`).join('')}</select>
+      <select id="facc2"><option value="">Todas as contas</option>${contas.map(a => `<option value="${a.id}" ${S.fAcc === a.id ? 'selected' : ''}>${esc(a.name)}${S.scope === 'casa' ? ' · ' + esc(memberName(a.owner_id)) : ''}</option>`).join('')}</select>
     </div>
     ${filtros ? '<button class="ghost small" data-action="limpar-filtros">Limpar filtros</button>' : ''}
   </div>
@@ -434,11 +444,11 @@ function viewConciliar() {
     ${pend.map(t => { const a = accById(t.account_id) || {}; const key = t.merchant_key || L.merchantKey(t.description); return `
     <form class="concil" data-id="${t.id}">
       <div class="row"><div><strong>${esc(t.description)}</strong><small>${L.fmtDate(t.date)} · ${esc(a.name || '')} · ${esc(memberName(a.owner_id))}</small></div><b class="${t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</b></div>
-      <div class="row"><input name="cat" list="cats" placeholder="Categoria" required value="${esc(t.category || ruleCat(key) || '')}">
+      <div class="row">${catSelect({ value: t.category || ruleCat(key) || '', tipo: t.amount > 0 ? 'receita' : 'gasto', required: true, vazio: 'Escolha a categoria' })}
       <button class="primary small">Conciliar</button></div>
       ${S.projects.length ? `<div class="row"><select name="proj">${projOptions(t.project_id)}</select></div>` : ''}
       ${key ? `<label class="check"><input type="checkbox" name="lembrar" checked> Lembrar para "${esc(key)}"</label>` : ''}
-    </form>`; }).join('') || '<p class="muted">Tudo conciliado. 🎉</p>'}</section>
+    </form>`; }).join('') || '<p class="muted">Tudo conciliado.</p>'}</section>
   ${venc.length ? `<section class="card"><h3>Previstos que já venceram</h3><p class="muted small">Confirme se foram pagos/recebidos, ou ajuste o valor.</p><ul class="txlist">${venc.map(t => txRow(t, `<div class="row end"><button class="small" data-action="edit" data-id="${t.id}">Ajustar</button><button class="primary small" data-action="confirm" data-id="${t.id}">Confirmar</button></div>`)).join('')}</ul></section>` : ''}`;
 }
 
@@ -451,7 +461,7 @@ function viewCartoes() {
     const selKey = S.cardInv[c.id] || atual.key, sel = inv.find(i => i.key === selKey) || atual;
     const shown = inv.filter(i => i.key >= L.addMonthKey(atual.key, -4) || i.remaining > 0.01);
     return `<section class="card">
-      <div class="row"><h3>💳 ${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}</h3><small class="muted">fecha dia ${c.closing_day} · vence dia ${c.due_day}</small></div>
+      <div class="row"><h3>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}</h3><small class="muted">fecha dia ${c.closing_day} · vence dia ${c.due_day}</small></div>
       <div class="chips scroll">${shown.map(i => `<button data-action="inv" data-card="${c.id}" data-v="${i.key}" class="${i.key === sel.key ? 'on' : ''} st-${i.status}">${L.monthLabel(i.key).split(' ')[0].slice(0, 3)}/${i.key.slice(2, 4)}<br><small>${money(i.total)}</small></button>`).join('')}</div>
       <div class="invhead"><div><small>Fatura de ${L.monthLabel(sel.key)} · <span class="st-${sel.status}">${STATUS_FAT[sel.status]}</span></small>
         <b>${money(sel.total)}</b><small>fecha ${L.fmtDate(sel.closeDate)} · vence ${L.fmtDate(sel.dueDate)}${sel.paid ? ` · pago ${money(sel.paid)}` : ''}</small></div>
@@ -467,31 +477,33 @@ function viewFixos() {
   const st = r => { const t = S.transactions.find(t => t.recurring_id === r.id && t.ref_month === mk); return !t ? '' : t.status === 'previsto' ? '<i class="b prev">previsto</i>' : '<i class="b ok">✓ este mês</i>'; };
   const li = r => `<li data-action="rec-edit" data-id="${r.id}" class="${r.active ? '' : 'off'}"><span>dia ${r.day} · <b>${esc(r.description)}</b><br><small>${esc(accById(r.account_id)?.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(accById(r.account_id)?.owner_id)) : ''} · ${esc(r.category || '')}</small> ${st(r)}</span><b class="${r.kind === 'receita' ? 'pos' : 'neg'}">${money(r.kind === 'receita' ? r.amount : -r.amount)}</b></li>`;
   const rec = recs.filter(r => r.kind === 'receita'), desp = recs.filter(r => r.kind === 'despesa');
-  return `<section class="card"><div class="row"><h3>💰 Recebimentos</h3><b class="pos">${money(sum(rec.filter(r => r.active).map(r => r.amount)))}</b></div><ul class="list">${rec.map(li).join('') || '<li class="muted">Cadastre salários e outras entradas do mês.</li>'}</ul></section>
-  <section class="card"><div class="row"><h3>📅 Gastos fixos</h3><b class="neg">${money(-sum(desp.filter(r => r.active).map(r => r.amount)))}</b></div><ul class="list">${desp.map(li).join('') || '<li class="muted">Aluguel, luz, internet, escola, assinaturas…</li>'}</ul></section>
+  return `<section class="card"><div class="row"><h3>Recebimentos</h3><b class="pos">${money(sum(rec.filter(r => r.active).map(r => r.amount)))}</b></div><ul class="list">${rec.map(li).join('') || '<li class="muted">Cadastre salários e outras entradas do mês.</li>'}</ul></section>
+  <section class="card"><div class="row"><h3>Gastos fixos</h3><b class="neg">${money(-sum(desp.filter(r => r.active).map(r => r.amount)))}</b></div><ul class="list">${desp.map(li).join('') || '<li class="muted">Aluguel, luz, internet, escola, assinaturas…</li>'}</ul></section>
   <button class="primary block" data-action="rec-new">+ Novo fixo ou recebimento</button>`;
 }
 
 function viewMais() {
   const info = db.ingestInfo(S.me);
   return `<section class="card"><div class="row"><h3>Contas e cartões</h3><button class="small" data-action="account-new">+ Adicionar</button></div>
-    <ul class="list">${S.accounts.filter(a => !a.archived).map(a => `<li data-action="account-edit" data-id="${a.id}"><span>${a.kind === 'cartao' ? '💳' : '🏦'} ${esc(a.name)} <small>· ${esc(memberName(a.owner_id))}</small></span><b>${a.kind === 'conta' ? money(balance(a)) : 'fatura'}</b></li>`).join('') || '<li class="muted">Nenhuma ainda.</li>'}</ul></section>
-  <section class="card"><h3>🏦 Open Finance (Meu Pluggy)</h3><div id="ofbox"><p class="small muted">Carregando…</p></div></section>
+    <ul class="list">${S.accounts.filter(a => !a.archived).map(a => `<li data-action="account-edit" data-id="${a.id}"><span>${esc(a.name)} <small>· ${esc(memberName(a.owner_id))}</small></span><b>${a.kind === 'conta' ? money(balance(a)) : 'fatura'}</b></li>`).join('') || '<li class="muted">Nenhuma ainda.</li>'}</ul></section>
+  <section class="card"><h3>Open Finance (Meu Pluggy)</h3><div id="ofbox"><p class="small muted">Carregando…</p></div></section>
   <section class="card"><h3>Importar extrato ou fatura do Nubank</h3>
     <p class="small muted">No app do Nubank, exporte o extrato da conta ou a fatura do cartão em CSV. O app confere com o que já foi lançado e concilia sozinho.</p>
     <button class="primary" data-action="import">Importar arquivo CSV</button></section>
-  <section class="card"><h3>⚡ Atalho do iPhone (Apple Pay)</h3>
+  <section class="card"><h3>Atalho do iPhone (Apple Pay)</h3>
     ${info ? `<p class="small">Use estes dados no Atalho do <b>seu</b> iPhone (o guia completo está no arquivo LEIAME). Cada pessoa tem o seu código.</p>
       ${['url', 'apikey', 'token'].map(k => `<label>${{ url: 'Endereço (URL)', apikey: 'apikey', token: 'Seu código (p_token) — não compartilhe' }[k]}<div class="row"><input readonly value="${esc(info[k])}"><button class="small" data-action="copy" data-v="${esc(info[k])}">Copiar</button></div></label>`).join('')}
       <button class="ghost small" data-action="new-token">Gerar novo código</button>
-      <h3 class="sub">🔔 Alerta diário de vencimento</h3>
+      <h3 class="sub">Alerta diário de vencimento</h3>
       <p class="small">Automação "Hora do Dia" (ex.: 8h) no Atalhos, com o mesmo apikey e o seu código. Avisa contas vencidas, de hoje e de amanhã e as faturas do cartão.</p>
       <label>Endereço do alerta (URL)<div class="row"><input readonly value="${esc(info.digest)}"><button class="small" data-action="copy" data-v="${esc(info.digest)}">Copiar</button></div></label>`
       : '<p class="small muted">Disponível depois de conectar o Supabase (veja o LEIAME). No modo demonstração os dados ficam só neste aparelho.</p>'}
   </section>
+  <section class="card"><div class="row"><h3>Categorias e limites</h3><button class="small" data-action="categorias">Gerenciar</button></div>
+    <p class="small muted">${catsAtivas().length} categorias · ${(S.budgets || []).filter(b => b.amount > 0).length} com limite mensal. Crie, renomeie ou arquive as suas.</p></section>
   <section class="card"><h3>Regras aprendidas (${S.rules.length})</h3><ul class="list">${S.rules.slice().sort((a, b) => a.merchant_key.localeCompare(b.merchant_key)).map(r => `<li><span>${esc(r.merchant_key)} → <b>${esc(r.category)}</b></span><button class="small ghost" data-action="rule-del" data-id="${r.id}">×</button></li>`).join('') || '<li class="muted">As regras aparecem conforme vocês conciliam.</li>'}</ul></section>
   <section class="card"><h3>Casa</h3>
-    <ul class="list">${S.members.map(m => `<li ${m.id === me() || isAdmin() ? `data-action="member-edit" data-id="${m.id}"` : ''}><span>👤 ${esc(m.name)}${m.id === me() ? ' <small>(você)</small>' : ''}${S.household?.admin_id === m.id ? ' <small>· administrador</small>' : ''}</span>${m.id === me() || isAdmin() ? '<small class="muted">editar</small>' : ''}</li>`).join('')}</ul>
+    <ul class="list">${S.members.map(m => `<li ${m.id === me() || isAdmin() ? `data-action="member-edit" data-id="${m.id}"` : ''}><span>${esc(m.name)}${m.id === me() ? ' <small>(você)</small>' : ''}${S.household?.admin_id === m.id ? ' <small>· administrador</small>' : ''}</span>${m.id === me() || isAdmin() ? '<small class="muted">editar</small>' : ''}</li>`).join('')}</ul>
     ${isAdmin() && S.members.length > 1 ? '<p class="small muted">Como administrador, você pode editar as contas, fixos, lançamentos e faturas de todos da casa (lançamentos marcados como 🔒 privados continuam só de quem criou).</p>' : ''}
     ${!isDemo ? `<p>Código de convite para a outra pessoa entrar: <b class="code">${esc(S.household.invite_code)}</b></p><button class="small" data-action="convite">Enviar convite pelo WhatsApp</button>` : ''}
     ${'Notification' in window ? `<button class="ghost small" data-action="notif">Notificações de pico: ${Notification.permission === 'granted' ? 'ativadas' : 'ativar'}</button>` : ''}
@@ -532,7 +544,7 @@ function viewPagar() {
     ['Próximos 30 dias', e => L.diffDays(e.date, today) > 7 && L.diffDays(e.date, today) <= 30], ['Depois', e => L.diffDays(e.date, today) > 30]];
   ev.sort((a, b) => a.date.localeCompare(b.date));
   const in30 = ev.filter(e => L.diffDays(e.date, today) <= 30);
-  const item = e => `<li><span><b>${L.fmtDate(e.date)}</b> · ${esc(e.description)}<br><small>${{ fixo: 'fixo', agenda: 'agendado', fatura: e.aberta ? 'fatura aberta' : 'fatura fechada' }[e.tipo]}${S.scope === 'casa' ? ' · ' + esc(memberName(e.who)) : ''}${e.project_id ? ' · 🏗️ ' + esc(projName(e.project_id)) : ''}</small></span>
+  const item = e => `<li><span><b>${L.fmtDate(e.date)}</b> · ${esc(e.description)}<br><small>${{ fixo: 'fixo', agenda: 'agendado', fatura: e.aberta ? 'fatura aberta' : 'fatura fechada' }[e.tipo]}${S.scope === 'casa' ? ' · ' + esc(memberName(e.who)) : ''}${e.project_id ? ' · ' + esc(projName(e.project_id)) : ''}</small></span>
     <span class="right"><b class="${e.amount < 0 ? 'neg' : 'pos'}">${money(e.amount)}</b>
     ${e.id ? `<span class="acts"><button class="small ghost" data-action="edit" data-id="${e.id}">Editar</button><button class="small primary" data-action="confirm" data-id="${e.id}">${e.amount < 0 ? 'Pagar' : 'Recebido'}</button></span>` : ''}
     ${e.tipo === 'fatura' && podeMexer(accById(e.card)) ? `<span class="acts"><button class="small primary" data-action="pay" data-card="${e.card}" data-v="${e.key}">Pagar</button></span>` : ''}</span></li>`;
@@ -573,7 +585,7 @@ function payableForm(tipo = 'pagar') {
     <label>Vencimento<input type="date" name="date" required value="${L.todayISO()}"></label></div>
     <div class="grid2"><label>Parcelas (mensais)<input name="parc" type="number" min="1" max="60" value="1"></label>
     <label>${tipo === 'pagar' ? 'Pagar com' : 'Receber em'}<select name="acc">${accOptions(def.id, accs)}</select></label></div>
-    <label>Categoria<input name="cat" list="cats"></label>
+    <label>Categoria${catSelect({ tipo: tipo === 'pagar' ? 'gasto' : 'receita' })}</label>
     ${S.projects.length ? `<label>Obra / centro de custo<select name="proj">${projOptions(S.obra)}</select></label>` : ''}
     <button class="primary">Agendar</button></form>`, async fd => {
     const v = Math.abs(L.parseMoney(fd.valor)); if (!v) throw new Error('Informe o valor.');
@@ -620,7 +632,7 @@ function viewOrcamentos() {
       <ul class="list">${g.map(q => quoteLi(q).replace('</b></li>', `</b></li>`).replace(`<i class="b st-cotacao">`, menor !== null && q.total === menor ? `<i class="b ok">mais barato</i> <i class="b st-cotacao">` : `<i class="b st-cotacao">`)).join('')}</ul></section>`;
   }).join('') || '<section class="card"><p>Lance aqui os orçamentos das obras (móveis planejados, pedreiro, elétrica…). Compare fornecedores e, ao aprovar, o app agenda os pagamentos e alimenta a obra, a agenda e o fluxo de caixa.</p></section>'}
   <button class="primary block" data-action="quote-new" data-v="${f !== 'todas' && f !== 'sem' ? f : ''}">+ Novo orçamento</button>
-  <button class="ghost block" data-action="obra">🏗️ ${S.projects.length ? 'Obras: orçamento total, pago e a pagar' : 'Agrupar orçamentos por obra (opcional)'}</button>`;
+  <button class="ghost block" data-action="obra">${S.projects.length ? 'Obras: orçamento total, pago e a pagar' : 'Agrupar orçamentos por obra (opcional)'}</button>`;
 }
 function viewQuote(q) {
   const p = L.quoteProgress(q, S.transactions);
@@ -636,7 +648,7 @@ function viewQuote(q) {
   }[q.status];
   return `<div class="row"><button class="ghost small" data-action="quote">‹ Todos os orçamentos</button><button class="small primary" data-action="quote-new" data-v="${q.project_id || ''}">+ Novo orçamento</button></div>
   <section class="card"><div class="row"><h2>${esc(q.item)}</h2><i class="b st-${q.status}">${ST_ORC[q.status]}</i></div>
-    <p><b>${esc(q.supplier)}</b>${q.project_id ? ` · 🏗️ ${esc(projName(q.project_id))}` : ''}</p>
+    <p><b>${esc(q.supplier)}</b>${q.project_id ? ` · ${esc(projName(q.project_id))}` : ''}</p>
     <b class="big">${money(q.total)}</b>
     <p class="small muted">${esc(cond || 'condição de pagamento não informada')}${acc ? ` · pagar com ${esc(acc.name)} (${esc(memberName(acc.owner_id))})` : ''} · ${esc(q.category || L.categoriaDoItem(q.item))}</p>
     ${q.notes ? `<p class="small">${esc(q.notes)}</p>` : ''}
@@ -660,7 +672,7 @@ function quoteForm(q = {}, projectId) {
     <label>Item / serviço<input name="item" list="itens" required value="${esc(q.item || '')}" placeholder="Móveis planejados, Pedreiro…" ${novo ? 'autofocus' : ''} id="qitem"></label>
     <label>Fornecedor / prestador<input name="supplier" required value="${esc(q.supplier || '')}"></label>
     <div class="grid2"><label>Valor total<input name="total" inputmode="decimal" required value="${q.total != null ? String(q.total).replace('.', ',') : ''}" placeholder="0,00"></label>
-    <label>Categoria<input name="cat" list="cats" value="${esc(q.category || '')}" id="qcat"></label></div>
+    <label>Categoria${catSelect({ value: q.category || '', id: 'qcat', vazio: 'Automática pelo item' })}</label></div>
     <h3 class="sub">Condição de pagamento</h3>
     <div class="grid2"><label>Entrada (opcional)<input name="entry" inputmode="decimal" value="${q.entry_amount ? String(q.entry_amount).replace('.', ',') : ''}" placeholder="0,00"></label>
     <label>Data da entrada<input type="date" name="entry_date" value="${q.entry_date || ''}"></label></div>
@@ -763,7 +775,7 @@ async function carregarOF() {
   const contas = st.accounts || [];
   box.innerHTML = `<p class="small">✅ Conectado${st.last_sync_at ? ` · última busca ${new Date(st.last_sync_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : ' · ainda não sincronizado'}</p>
     ${st.last_status ? `<p class="small muted">${esc(st.last_status)}</p>` : ''}
-    ${contas.length ? `<h3 class="sub">Contas do banco → contas do app</h3>${contas.map(c => `<label>${c.type === 'CREDIT' ? '💳' : '🏦'} ${esc(c.name || 'Conta')} ${c.number ? `<small>(${esc(String(c.number).slice(-6))})</small>` : ''}
+    ${contas.length ? `<h3 class="sub">Contas do banco → contas do app</h3>${contas.map(c => `<label>${esc(c.name || 'Conta')} ${c.number ? `<small>(${esc(String(c.number).slice(-6))})</small>` : ''}
       <select data-ofmap="${esc(c.id)}"><option value="">— não importar —</option>${minhas.filter(a => a.kind === (c.type === 'CREDIT' ? 'cartao' : 'conta')).map(a => `<option value="${a.id}" ${(st.account_map || {})[c.id] === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>`).join('')}` : ''}
     <button class="primary" data-action="of-sync">Sincronizar agora</button>
     <div class="grid2 btns"><button data-action="of-config">Alterar chaves</button><button class="danger" data-action="of-del">Desconectar</button></div>`;
@@ -818,7 +830,7 @@ function obraBar(n) {
 }
 function obrasResumo() {
   const ps = activeProjects(); if (!ps.length) return '';
-  return `<section class="card"><div class="row"><h3>🏗️ Obras</h3><button class="small ghost" data-action="tab" data-v="obras">ver</button></div><ul class="list">${ps.map(p => { const n = obraNums(p);
+  return `<section class="card"><div class="row"><h3>Obras</h3><button class="small ghost" data-action="tab" data-v="obras">ver</button></div><ul class="list">${ps.map(p => { const n = obraNums(p);
     return `<li data-action="obra" data-id="${p.id}"><span>${esc(p.name)}<br><small>${n.orc ? `${Math.round(n.comprometido / n.orc * 100)}% do orçamento comprometido` : 'sem orçamento'}</small></span><b>${money(n.realizado)}</b></li>`; }).join('')}</ul></section>`;
 }
 function viewObras() {
@@ -831,13 +843,13 @@ function viewObras() {
     const prev = n.tx.filter(t => t.status === 'previsto').sort((a, b) => a.date.localeCompare(b.date));
     const real = n.tx.filter(t => t.status !== 'previsto').sort((a, b) => b.date.localeCompare(a.date));
     return `<button class="ghost small" data-action="obra">‹ Todas as obras</button>
-    <section class="card"><div class="row"><h2>🏗️ ${esc(p.name)}</h2><button class="small" data-action="project-edit" data-id="${p.id}">Editar</button></div>
+    <section class="card"><div class="row"><h2>${esc(p.name)}</h2><button class="small" data-action="project-edit" data-id="${p.id}">Editar</button></div>
       ${obraBar(n)}
       <div class="grid2 nums"><div><small>Orçamento</small><b>${n.orc ? money(n.orc) : '—'}</b></div><div><small>Realizado (pago)</small><b>${money(n.realizado)}</b></div>
       <div><small>A pagar (agendado)</small><b>${money(n.aPagar)}</b></div><div><small>Saldo do orçamento</small><b class="${n.saldo < 0 ? 'neg' : 'pos'}">${n.orc ? money(n.saldo) : '—'}</b></div></div>
       ${n.orcado ? `<p class="small">Orçamentos aprovados: <b>${money(n.orcado)}</b>${n.orc ? ` · ${Math.round(n.orcado / n.orc * 100)}% do orçamento da obra` : ''}</p>` : ''}
       <div class="grid2 btns"><button class="primary" data-action="quote-new" data-v="${p.id}">+ Orçamento</button><button data-action="payable-new" data-v="pagar">+ Pagamento avulso</button></div></section>
-    ${(() => { const qs = S.quotes.filter(q => q.project_id === p.id && q.status !== 'recusado'); return qs.length ? `<section class="card"><h3>📄 Orçamentos</h3><ul class="list">${qs.map(quoteLi).join('')}</ul></section>` : ''; })()}
+    ${(() => { const qs = S.quotes.filter(q => q.project_id === p.id && q.status !== 'recusado'); return qs.length ? `<section class="card"><h3>Orçamentos</h3><ul class="list">${qs.map(quoteLi).join('')}</ul></section>` : ''; })()}
     <section class="card"><h3>Por categoria</h3>${cl.map(([c, v]) => `<div class="bar"><span>${esc(c)}</span><i style="width:${Math.max(3, v / max * 100)}%"></i><b>${money(v)}</b></div>`).join('') || '<p class="muted">Nenhum gasto ainda. Ao lançar ou conciliar, escolha esta obra.</p>'}</section>
     ${prev.length ? `<section class="card"><h3>A pagar</h3><ul class="txlist">${prev.map(t => txRow(t, `<div class="row end"><button class="primary small" data-action="confirm" data-id="${t.id}">Pagar</button></div>`)).join('')}</ul></section>` : ''}
     <section class="card"><h3>Gastos realizados</h3><ul class="txlist">${real.map(t => txRow(t)).join('') || '<li class="muted pad">—</li>'}</ul></section>`;
@@ -846,7 +858,7 @@ function viewObras() {
   const tot = ps.filter(p => p.active !== false).map(obraNums);
   return `${ps.length ? `<section class="grid2"><div class="card kpi"><small>Total realizado nas obras</small><b>${money(sum(tot.map(n => n.realizado)))}</b></div><div class="card kpi"><small>A pagar nas obras</small><b class="neg">${money(sum(tot.map(n => n.aPagar)))}</b></div></section>` : ''}
   ${ps.map(p => { const n = obraNums(p); return `<section class="card obra ${p.active === false ? 'off' : ''}" data-action="obra" data-id="${p.id}">
-    <div class="row"><h3>🏗️ ${esc(p.name)}</h3><b>${money(n.realizado)}</b></div>${obraBar(n)}
+    <div class="row"><h3>${esc(p.name)}</h3><b>${money(n.realizado)}</b></div>${obraBar(n)}
     <small class="muted">${n.orc ? `Orçamento ${money(n.orc)} · a pagar ${money(n.aPagar)} · saldo <span class="${n.saldo < 0 ? 'neg' : ''}">${money(n.saldo)}</span>` : `a pagar ${money(n.aPagar)} · sem orçamento definido`}</small></section>`; }).join('')
     || '<section class="card"><p>Cadastre cada obra ou reforma para acompanhar orçamento, gastos e contas a pagar separadamente.</p></section>'}
   <button class="primary block" data-action="project-new">+ Nova obra / centro de custo</button>
@@ -887,7 +899,7 @@ function openModal(html, onSubmit) {
         console.error(err);
         const msg = String(err.message || err);
         if (msg === 'SESSAO' || /JWT|not authenticated/i.test(msg)) return sessaoPerdida();
-        f.querySelector('.form-erro').textContent = '⚠️ ' + msg;
+        f.querySelector('.form-erro').textContent = msg;
       } finally {
         f._busy = false; f.querySelectorAll('button').forEach(b => b.disabled = false); if (btn && texto) btn.textContent = texto;
       }
@@ -899,7 +911,7 @@ function openModal(html, onSubmit) {
 const closeModal = () => { const m = $('#modal'); if (m.querySelector('form')?._busy) return; m.classList.add('hidden'); };
 // contas separadas por dono: as minhas primeiro; as dos outros num grupo com o nome da pessoa
 const accOptions = (sel, list = myAccounts()) => {
-  const opt = a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${a.kind === 'cartao' ? '💳' : '🏦'} ${esc(a.name)}${S.members.length > 1 && a.owner_id !== me() ? ' · ' + esc(memberName(a.owner_id)) : ''}</option>`;
+  const opt = a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}${a.kind === 'cartao' && !/cart/i.test(a.name) ? ' (cartão)' : ''}${S.members.length > 1 && a.owner_id !== me() ? ' · ' + esc(memberName(a.owner_id)) : ''}</option>`;
   const minhas = list.filter(a => a.owner_id === me()), outras = list.filter(a => a.owner_id !== me());
   if (!outras.length) return minhas.map(opt).join('');
   const donos = [...new Set(outras.map(a => a.owner_id))];
@@ -923,7 +935,7 @@ function txForm(t = {}) {
     <div class="seg wide"><label><input type="radio" name="tipo" value="saida" ${entrada ? '' : 'checked'}>Saída</label><label><input type="radio" name="tipo" value="entrada" ${entrada ? 'checked' : ''}>Entrada</label></div>
     <label>Valor<input name="valor" inputmode="decimal" required placeholder="0,00" ${novo ? 'autofocus' : ''} value="${t.amount != null ? String(Math.abs(t.amount)).replace('.', ',') : ''}"></label>
     <label>Descrição<input name="desc" required value="${esc(t.description || '')}" id="fdesc"></label>
-    <label>Categoria<input name="cat" list="cats" value="${esc(t.category || '')}" id="fcat" placeholder="deixe vazio para conciliar depois"></label>
+    <label>Categoria${catSelect({ value: t.category || '', id: 'txcat', tipo: entrada ? 'receita' : 'gasto', vazio: 'Sem categoria (conciliar depois)' })}</label>
     <div class="grid2"><label>Data<input type="date" name="date" required value="${t.date || L.todayISO()}"></label>
     <label>Conta / cartão<select name="acc" id="facc">${accOptions(acc?.id, accs)}</select></label></div>
     ${S.projects.length ? `<label>Obra / centro de custo<select name="proj">${projOptions(t.project_id)}</select></label>` : ''}
@@ -961,7 +973,7 @@ function txForm(t = {}) {
     }
     await db.insert('transactions', { ...base, source: t._source || 'manual' });
   });
-  const d = $('#fdesc'), c = $('#fcat');
+  const d = $('#fdesc'), c = $('#txcat');
   d?.addEventListener('change', () => { if (!c.value) c.value = ruleCat(L.merchantKey(d.value)) || ''; });
   const syncParc = () => { const lp = $('#lparc'); if (lp) lp.classList.toggle('hidden', accById($('#facc').value)?.kind !== 'cartao'); };
   $('#facc')?.addEventListener('change', syncParc); syncParc();
@@ -972,12 +984,12 @@ function metasCard() {
   const hoje = L.todayISO(), mk = L.monthKey(hoje), prog = metasDoMes(hoje);
   if (!prog.length) {
     if (!S.transactions.length) return '';
-    return `<section class="card"><div class="row"><h3>🎯 Metas por categoria</h3><button class="small" data-action="metas">Definir metas</button></div>
+    return `<section class="card"><div class="row"><h3>Metas por categoria</h3><button class="small" data-action="metas">Definir metas</button></div>
       <p class="small muted">Defina quanto a casa pode gastar por mês em cada categoria (Mercado, Delivery, Lazer…). O app acompanha, avisa aos 80% e quando o ritmo vai estourar. Dá para sugerir os valores pela média dos últimos meses.</p></section>`;
   }
   const tot = prog.reduce((a, p) => ({ meta: a.meta + p.meta, gasto: a.gasto + p.gasto }), { meta: 0, gasto: 0 });
   const cor = { ok: '', atencao: 'warn', estourou: 'neg' };
-  return `<section class="card metas"><div class="row"><h3>🎯 Metas de ${L.monthLabel(mk).split(' ')[0]}</h3><button class="small ghost" data-action="metas">editar</button></div>
+  return `<section class="card metas"><div class="row"><h3>Metas de ${L.monthLabel(mk).split(' ')[0]}</h3><button class="small ghost" data-action="metas">editar</button></div>
     <p class="small muted">Usado ${money(tot.gasto)} de ${money(tot.meta)} · ${money(Math.max(0, tot.meta - tot.gasto))} livres nas categorias com meta</p>
     ${prog.map(p => {
       const g = Math.min(100, p.gasto / p.meta * 100), a = Math.max(0, Math.min(100 - g, p.agendado / p.meta * 100));
@@ -988,10 +1000,10 @@ function metasCard() {
     }).join('')}</section>`;
 }
 function budgetForm() {
-  const hoje = L.todayISO(), medias = L.categoryAverages(S.transactions, hoje), atual = Object.fromEntries((S.budgets || []).map(b => [b.category, b]));
-  const cats = [...L.CATEGORIAS_GASTO].sort((a, b) => (medias[b] || 0) - (medias[a] || 0) || a.localeCompare(b));
+  const hoje = L.todayISO(), medias = L.categoryAverages(S.transactions, hoje, 3, new Set(catNomes('receita'))), atual = Object.fromEntries((S.budgets || []).map(b => [b.category, b]));
+  const cats = catNomes('gasto').sort((a, b) => (medias[b] || 0) - (medias[a] || 0) || a.localeCompare(b, 'pt-BR'));
   const fmt = v => (v ? String(L.round2(v)).replace('.', ',') : '');
-  openModal(`<h2>🎯 Metas por mês</h2>
+  openModal(`<h2>Metas por mês</h2>
     <p class="small muted">Quanto a casa pode gastar por mês em cada categoria. Deixe vazio para não ter meta. Ao lado, a média dos últimos 3 meses.</p>
     <button class="ghost small" type="button" id="sugerir">Sugerir pela média (10% abaixo)</button>
     <form class="metas-form">${cats.map(c => `<label class="row"><span>${esc(c)}${medias[c] ? ` <small class="muted">média ${money(medias[c])}</small>` : ''}</span>
@@ -1017,8 +1029,8 @@ function budgetForm() {
 function assistenteBox() {
   if (!S.accounts.length) return '';
   return `<form class="assist" id="assist-form" autocomplete="off">
-    <input id="assist" enterkeyhint="send" placeholder="💬 Ex.: gastei 45,90 na padaria no cartão">
-    <button class="primary" aria-label="Lançar">➤</button></form>`;
+    <input id="assist" enterkeyhint="send" placeholder="Ex.: gastei 45,90 na padaria no cartão">
+    <button class="primary" aria-label="Lançar">${svg('<path d="M5 12h14M13 6l6 6-6 6"/>')}</button></form>`;
 }
 function ligarAssistente() {
   const f = $('#assist-form'); if (!f || f._ligado) return; f._ligado = true;
@@ -1026,7 +1038,7 @@ function ligarAssistente() {
     e.preventDefault();
     const txt = $('#assist').value.trim(); if (!txt) return;
     if (exigeContaPropria()) return;
-    const r = L.parseAssistente(txt, { today: L.todayISO(), me: me(), members: S.members, ruleCat,
+    const r = L.parseAssistente(txt, { today: L.todayISO(), me: me(), members: S.members, ruleCat, categorias: [...catNomes('gasto'), ...catNomes('receita')],
       accounts: S.accounts.filter(a => !a.archived && podeMexer(a)) });
     if (r.valor == null) { toast('Não achei o valor. Ex.: "mercado 312,40" ou "recebi 3700 salário".', 5000); return; }
     const acc = accById(r.account_id);
@@ -1035,8 +1047,85 @@ function ligarAssistente() {
       r.category ? `· ${esc(r.category)}` : '· sem categoria (pode escolher abaixo)'];
     $('#assist').value = '';
     txForm({ description: r.description, amount: r.amount, date: r.date, account_id: r.account_id, category: r.category, parcelas: r.parcelas,
-      _source: 'assistente', _nota: `💬 Entendi: ${partes.filter(Boolean).join(' ')}. Confira e toque em Salvar.` });
+      _source: 'assistente', _nota: `Entendi: ${partes.filter(Boolean).join(' ')}. Confira e toque em Salvar.` });
   });
+}
+
+// ---------------- categorias da casa
+const catsAtivas = () => (S.categories || []).filter(c => !c.archived);
+function catNomes(kind) {
+  const lista = catsAtivas().filter(c => c.kind === kind).map(c => c.name);
+  return lista.length ? lista.sort((a, b) => a.localeCompare(b, 'pt-BR')) : [...L.CATEGORIAS_PADRAO[kind]];
+}
+async function garantirCategorias() {
+  if ((S.categories || []).length) return;
+  await db.seedCategories([...L.CATEGORIAS_PADRAO.gasto.map(name => ({ name, kind: 'gasto' })), ...L.CATEGORIAS_PADRAO.receita.map(name => ({ name, kind: 'receita' }))]);
+  await reload();
+}
+/** Lista de categorias (select de verdade: no iPhone abre a roda com todas as opções). */
+function catSelect({ name = 'cat', value = '', tipo = 'gasto', id = '', required = false, vazio = 'Sem categoria' } = {}) {
+  const outro = tipo === 'receita' ? 'gasto' : 'receita';
+  const grupos = [[tipo === 'receita' ? 'Receitas' : 'Gastos', catNomes(tipo)], [outro === 'receita' ? 'Receitas' : 'Gastos', catNomes(outro)], ['Movimentações (não contam como gasto)', L.MOVIMENTACOES]];
+  const todas = grupos.flatMap(g => g[1]);
+  const opt = c => `<option value="${esc(c)}" ${c === value ? 'selected' : ''}>${esc(c)}</option>`;
+  return `<select name="${name}" ${id ? `id="${id}"` : ''} ${required ? 'required' : ''} data-cat="${tipo}">
+    <option value="">${esc(vazio)}</option>
+    ${value && !todas.includes(value) ? opt(value) : ''}
+    ${grupos.map(([g, l]) => `<optgroup label="${esc(g)}">${l.map(opt).join('')}</optgroup>`).join('')}
+    <option value="__nova">+ Nova categoria…</option></select>`;
+}
+// "+ Nova categoria…" em qualquer lista: cria na hora e já seleciona
+document.addEventListener('change', e => {
+  const sel = e.target.closest?.('select[data-cat]'); if (!sel || sel.value !== '__nova') return;
+  const nome = (prompt('Nome da nova categoria:') || '').trim().replace(/\s+/g, ' ');
+  if (!nome) { sel.value = ''; return; }
+  const existe = [...sel.options].find(o => o.value.toLowerCase() === nome.toLowerCase());
+  if (existe) { sel.value = existe.value; return; }
+  const kind = sel.dataset.cat === 'receita' ? 'receita' : 'gasto';
+  const o = new Option(nome, nome, true, true); sel.insertBefore(o, sel.lastElementChild); sel.value = nome;
+  safe(async () => { await db.insert('categories', { name: nome, kind }); S.categories.push({ name: nome, kind, archived: false }); toast(`Categoria "${nome}" criada`); });
+});
+
+function categoriasModal() {
+  const metas = Object.fromEntries((S.budgets || []).map(b => [b.category, b.amount]));
+  const linha = c => `<li data-action="cat-edit" data-id="${c.id}"><span>${esc(c.name)}</span>${metas[c.name] ? `<small>limite ${money(metas[c.name])}/mês</small>` : '<small class="muted">sem limite</small>'}</li>`;
+  const grupo = kind => catsAtivas().filter(c => c.kind === kind).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const arq = (S.categories || []).filter(c => c.archived);
+  openModal(`<h2>Categorias e limites</h2>
+    <p class="small muted">Toque numa categoria para renomear, pôr limite mensal ou arquivar. O limite vira meta na tela Início.</p>
+    <button class="primary" type="button" data-action="cat-new">Nova categoria</button>
+    <h3 class="sub">Gastos</h3><ul class="list">${grupo('gasto').map(linha).join('')}</ul>
+    <h3 class="sub">Receitas</h3><ul class="list">${grupo('receita').map(linha).join('')}</ul>
+    ${arq.length ? `<h3 class="sub">Arquivadas</h3><ul class="list">${arq.map(c => `<li data-action="cat-edit" data-id="${c.id}" class="off"><span>${esc(c.name)}</span><small>reativar</small></li>`).join('')}</ul>` : ''}
+    <h3 class="sub">Movimentações</h3><p class="small muted">${L.MOVIMENTACOES.join(', ')}: fixas, não contam como gasto nem receita.</p>`);
+}
+function categoriaForm(c = {}) {
+  const nova = !c.id, meta = (S.budgets || []).find(b => b.category === c.name);
+  openModal(`<h2>${nova ? 'Nova categoria' : 'Editar categoria'}</h2><form>
+    <label>Nome<input name="nome" required maxlength="40" value="${esc(c.name || '')}"></label>
+    <div class="seg wide"><label><input type="radio" name="kind" value="gasto" ${c.kind !== 'receita' ? 'checked' : ''}>Gasto</label><label><input type="radio" name="kind" value="receita" ${c.kind === 'receita' ? 'checked' : ''}>Receita</label></div>
+    <label class="klim">Limite por mês (opcional)<input name="limite" inputmode="decimal" placeholder="Sem limite" value="${meta ? String(meta.amount).replace('.', ',') : ''}"></label>
+    ${!nova ? '<p class="small muted">Ao renomear, todos os lançamentos, fixos e regras com esta categoria passam a usar o novo nome.</p>' : ''}
+    <button class="primary" value="salvar">Salvar</button>
+    ${!nova ? `<button class="ghost ${c.archived ? '' : 'danger'}" value="arquivar" formnovalidate>${c.archived ? 'Reativar' : 'Arquivar (some das listas)'}</button>` : ''}
+  </form>`, async fd => {
+    if (fd._submitter === 'arquivar') { await db.update('categories', c.id, { archived: !c.archived }); await reload(); setTimeout(categoriasModal, 50); return; }
+    const nome = fd.nome.trim().replace(/\s+/g, ' ');
+    if (L.MOVIMENTACOES.includes(nome)) throw new Error('Esse nome é reservado.');
+    if ((S.categories || []).some(x => x.id !== c.id && x.name.toLowerCase() === nome.toLowerCase())) throw new Error('Já existe uma categoria com esse nome.');
+    if (nova) await db.insert('categories', { name: nome, kind: fd.kind });
+    else {
+      await db.update('categories', c.id, { name: nome, kind: fd.kind });
+      if (nome !== c.name) await db.renameCategory(c.name, nome);
+    }
+    const lim = L.round2(Math.abs(L.parseMoney(fd.limite || '0')));
+    const b = (S.budgets || []).find(x => x.category === nome) || meta;
+    if (fd.kind === 'gasto' && lim > 0) { if (b) await db.update('budgets', b.id, { amount: lim, category: nome }); else await db.insert('budgets', { category: nome, amount: lim }); }
+    else if (b) await db.remove('budgets', b.id);
+    await reload(); setTimeout(categoriasModal, 50);
+  });
+  const sync = () => $('.klim')?.classList.toggle('hidden', document.querySelector('[name=kind]:checked')?.value !== 'gasto');
+  document.querySelectorAll('[name=kind]').forEach(r => r.addEventListener('change', sync)); sync();
 }
 
 function memberForm(m) {
@@ -1052,7 +1141,7 @@ function memberForm(m) {
 function accountForm(a = {}) {
   const novo = !a.id;
   openModal(`<h2>${novo ? 'Nova conta ou cartão' : 'Editar ' + esc(a.name)}</h2><form>
-    <div class="seg wide"><label><input type="radio" name="kind" value="conta" ${a.kind !== 'cartao' ? 'checked' : ''}>🏦 Conta</label><label><input type="radio" name="kind" value="cartao" ${a.kind === 'cartao' ? 'checked' : ''}>💳 Cartão de crédito</label></div>
+    <div class="seg wide"><label><input type="radio" name="kind" value="conta" ${a.kind !== 'cartao' ? 'checked' : ''}>Conta</label><label><input type="radio" name="kind" value="cartao" ${a.kind === 'cartao' ? 'checked' : ''}>Cartão de crédito</label></div>
     <label>Nome<input name="name" required value="${esc(a.name || '')}" placeholder="Ex.: Nubank conta, Nubank cartão"></label>
     <label>Dono(a)<select name="owner">${S.members.map(m => `<option value="${m.id}" ${(a.owner_id || me()) === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
     <label class="kconta">Saldo atual (como aparece no banco agora)<input name="saldo" inputmode="decimal" value="${a.id ? String(balance(a)).replace('.', ',') : ''}" placeholder="0,00"></label>
@@ -1099,7 +1188,7 @@ function recForm(r = {}) {
     <div class="grid2"><label>Valor<input name="valor" inputmode="decimal" required value="${r.amount != null ? String(r.amount).replace('.', ',') : ''}"></label>
     <label>Dia do mês<input name="day" type="number" min="1" max="31" required value="${r.day || ''}"></label></div>
     <label>Conta / cartão (de quem é)<select name="acc">${accOptions(defAcc, accs)}</select></label>
-    <label>Categoria<input name="cat" list="cats" value="${esc(r.category || '')}"></label>
+    <label>Categoria${catSelect({ value: r.category || '', tipo: r.kind === 'receita' ? 'receita' : 'gasto' })}</label>
     <label class="check"><input type="checkbox" name="active" ${r.active !== false ? 'checked' : ''}> Ativo</label>
     <button class="primary" value="salvar">Salvar</button>
     ${!novo ? '<button class="ghost danger" value="excluir" formnovalidate>Excluir</button>' : ''}
@@ -1237,6 +1326,9 @@ function onClick(e) {
     case 'account-edit': accountForm(accById(id)); break;
     case 'member-edit': memberForm(S.members.find(m => m.id === id)); break;
     case 'metas': budgetForm(); break;
+    case 'categorias': categoriasModal(); break;
+    case 'cat-new': categoriaForm(); break;
+    case 'cat-edit': categoriaForm((S.categories || []).find(c => c.id === id)); break;
     case 'meta-extrato': S.view = 'lancamentos'; S.fCat = v; S.busca = ''; S.month = L.monthKey(L.todayISO()); render(); break;
     case 'rec-new': recForm(); break;
     case 'rec-edit': recForm(S.recurring.find(r => r.id === id)); break;
