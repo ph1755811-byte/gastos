@@ -67,7 +67,7 @@ async function afterLogin() {
   await ensureRecurring();
   renderShell(); render();
   if (S.mostrarConvite) { S.mostrarConvite = false; conviteModal(); }
-  db.subscribe(debounce(async () => { await reload(); if (L.monthKey(L.todayISO()) !== S.mesFixos) await ensureRecurring(); renderSeguro(); }, 400));
+  db.subscribe(debounce(async () => { await reload(); if (L.monthKey(L.todayISO()) !== S.mesFixos) await ensureRecurring(); else await juntarFixosPrevistos(); renderSeguro(); }, 400));
 }
 async function reload() { Object.assign(S, await db.loadAll()); }
 // atualização ao vivo: espera a pessoa terminar de digitar na tela antes de redesenhar
@@ -78,9 +78,31 @@ function renderSeguro() {
 }
 async function ensureRecurring() {
   S.mesFixos = L.monthKey(L.todayISO());
-  const rows = L.recurringToCreate(S.recurring, S.transactions, S.mesFixos);
-  if (rows.length) { await db.insertRecurringIgnore(rows); await reload(); }
+  const usados = new Set(), novos = [];
+  let mudou = false;
+  for (const r of L.recurringToCreate(S.recurring, S.transactions, S.mesFixos)) {
+    // o banco já trouxe este pagamento: não cria outro, só marca o do banco como o fixo do mês
+    const b = L.bancoDoFixo(r, S.transactions, usados);
+    if (b) { usados.add(b.id); await db.update('transactions', b.id, L.patchFixoNoBanco(r, b)); mudou = true; }
+    else novos.push(r);
+  }
+  if (novos.length) { await db.insertRecurringIgnore(novos); mudou = true; }
+  if (mudou) await reload();
+  await juntarFixosPrevistos();
 }
+// fixo ainda "previsto" que o banco trouxe depois (ou antes): junta sozinho
+async function juntarFixosPrevistos() {
+  const pares = L.fixosDuplicados(S.transactions).filter(p => p.fixo.status === 'previsto');
+  for (const p of pares) await juntarFixo(p);
+  if (pares.length) await reload();
+  return pares.length;
+}
+async function juntarFixo({ fixo, banco }) {
+  await db.remove('transactions', fixo.id);
+  await db.update('transactions', banco.id, L.patchFixoNoBanco(fixo, banco));
+}
+const dupIgnorados = () => { try { return new Set(JSON.parse(localStorage.getItem('fixo-nao-dup') || '[]')); } catch { return new Set(); } };
+const fixosDup = () => L.fixosDuplicados(S.transactions, dupIgnorados()).filter(p => p.fixo.status !== 'previsto');
 
 // ================================================================ login
 function renderLogin() {
@@ -369,6 +391,7 @@ function viewInicio() {
   const agendadoMes = atual ? L.round2(-sum(tx.filter(t => L.monthKey(t.date) === sel && t.status === 'previsto' && t.amount < 0 && !L.NAO_GASTO.has(t.category)).map(t => t.amount))) : 0;
   const nomeMes = L.monthLabel(sel).split(' ')[0];
   const alerts = atual ? currentAlerts() : [];
+  const nDup = fixosDup().length;
 
   if (!S.accounts.length) return `<section class="card"><h2>Vamos começar</h2>
     <p>Cadastre a conta e o cartão Nubank de cada um em <b>Mais → Contas e cartões</b>.</p>
@@ -380,6 +403,7 @@ function viewInicio() {
   <div class="monthnav"><button data-action="inicio-mes" data-v="-1" aria-label="Mês anterior">‹</button><b>${L.monthLabel(sel)}</b>
     <button data-action="inicio-mes" data-v="1" aria-label="Próximo mês" ${atual ? 'disabled' : ''}>›</button></div>
   ${!atual ? '<button class="ghost small voltar-mes" data-action="inicio-mes" data-v="0">Voltar para o mês atual</button>' : ''}
+  ${nDup ? `<section class="card alert"><p class="small"><b>${nDup} fixo${nDup > 1 ? 's' : ''} lançado${nDup > 1 ? 's' : ''} duas vezes</b> (à mão e pelo banco).</p><button class="primary small" data-action="tab" data-v="conciliar">Ver e juntar</button></section>` : ''}
   ${alerts.length ? `<section class="card alert"><h3>Alertas de gastos</h3><ul>${alerts.slice(0, 4).map(a => `<li class="${a.nivel}">${esc(mascara(a.texto))}</li>`).join('')}</ul>
     ${'Notification' in window && Notification.permission === 'default' ? '<button class="ghost small" data-action="notif">Avisar por notificação</button>' : ''}</section>` : ''}
   <section class="grid2">
@@ -507,7 +531,12 @@ function viewConciliar() {
       ${n > 1 ? `<details class="itens"><summary>ver os ${n}</summary><ul class="txlist">${g.itens.map(t => `<li class="tx" data-action="edit" data-id="${t.id}"><div class="tx-main"><strong>${esc(t.description)}</strong><small>${L.fmtDate(t.date)}</small></div><div class="amt ${t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</div></li>`).join('')}</ul></details>` : ''}
     </form>`;
   };
-  return `${pend.length ? `<section class="card assist-conc">
+  const dups = fixosDup();
+  const dupCard = dups.length ? `<section class="card alert dup-fixo"><h3>Fixo lançado duas vezes?</h3>
+    <p class="small">O banco trouxe ${dups.length > 1 ? 'estes pagamentos' : 'este pagamento'} e o fixo também foi baixado à mão. Ao juntar, fica só o do banco (com a categoria do fixo) e o lançado à mão sai.</p>
+    ${dups.map(p => `<div class="par"><ul class="txlist">${txRow(p.fixo)}${txRow(p.banco)}</ul><div class="row end"><button class="small ghost" data-action="dup-nao" data-id="${p.fixo.id}">Não é o mesmo</button><button class="primary small" data-action="dup-juntar" data-id="${p.fixo.id}">Juntar</button></div></div>`).join('')}
+    ${dups.length > 1 ? `<button class="primary" data-action="dup-juntar" data-id="">Juntar os ${dups.length}</button>` : ''}</section>` : '';
+  return `${dupCard}${pend.length ? `<section class="card assist-conc">
       <div class="row"><h3>Assistente conciliador</h3><small class="muted">${pend.length} pendente${pend.length > 1 ? 's' : ''}</small></div>
       ${qtdSug ? `<p class="small">Já sei a categoria de <b>${qtdSug} de ${pend.length}</b> lançamentos (${comSug.length} loja${comSug.length > 1 ? 's' : ''}). Confira abaixo e aceite tudo de uma vez — as próximas compras nesses lugares já chegam conciliadas.</p>
         <button class="primary" data-action="conc-tudo">Aceitar ${qtdSug} sugest${qtdSug > 1 ? 'ões' : 'ão'}</button>`
@@ -895,7 +924,7 @@ async function sincronizarOF() {
   if (res.erro) { await reload(); render(); throw new Error(erroOF(res.erro) || res.erro); }
   if (res.avisos?.length && !res.contas) { await reload(); render(); throw new Error(erroOF(res.avisos.join(' ')) || res.avisos.join(' ')); }
   toast(`Open Finance: ${res.novos || 0} novo(s), ${res.conciliados || 0} conciliado(s)${res.semVinculo ? ` · ${res.semVinculo} conta(s) sem vínculo` : ''}`, 5000);
-  await reload(); render();
+  await reload(); await juntarFixosPrevistos(); render();
 }
 
 // ================================================================ obras / centros de custo
@@ -1447,7 +1476,16 @@ function onClick(e) {
       break;
     }
     case 'edit': if (e.target.closest('button') && e.target.closest('button') !== el) return; txForm(S.transactions.find(t => t.id === id)); break;
-    case 'confirm': go(async () => { const t = S.transactions.find(t => t.id === id); await db.update('transactions', id, { status: t.category ? 'conciliado' : 'a_conciliar', ...(t.date > L.todayISO() ? { date: L.todayISO() } : {}) }); toast('Baixado ✓'); await reload(); render(); }); break;
+    case 'confirm': go(async () => { const t = S.transactions.find(t => t.id === id);
+      const b = t.recurring_id && L.bancoDoFixo(t, S.transactions);
+      if (b) { await juntarFixo({ fixo: t, banco: b }); toast(`O banco já trouxe este pagamento (${L.fmtDate(b.date)}) — juntei os dois ✓`, 5000); await reload(); render(); return; }
+      await db.update('transactions', id, { status: t.category ? 'conciliado' : 'a_conciliar', ...(t.date > L.todayISO() ? { date: L.todayISO() } : {}) }); toast('Baixado ✓'); await reload(); render(); }); break;
+    case 'dup-juntar': go(async () => {
+      const pares = fixosDup().filter(p => !id || p.fixo.id === id);
+      if (!pares.length || !await ask(pares.length > 1 ? `Juntar os ${pares.length} pares? Os lançados à mão serão excluídos e ficam os do banco.` : `Juntar? "${pares[0].fixo.description}" (lançado à mão) será excluído e fica "${pares[0].banco.description}" do banco.`)) return;
+      for (const p of pares) await juntarFixo(p);
+      toast(`Juntei ${pares.length} ✓`); await reload(); render(); }); break;
+    case 'dup-nao': { const s = dupIgnorados(); s.add(id); localStorage.setItem('fixo-nao-dup', JSON.stringify([...s])); render(); break; }
     case 'close': closeModal(); break;
     case 'convite': conviteModal(); break;
     case 'agenda': S.view = 'agenda'; S.agenda = v; render(); scrollTo(0, 0); break;

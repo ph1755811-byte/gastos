@@ -223,6 +223,39 @@ export function recurringToCreate(recs, txs, mk) {
 }
 
 /**
+ * Saída/entrada que o banco já trouxe e que é este fixo: mesma conta, mesmo sinal, valor até 10% diferente,
+ * até 7 dias de distância, ainda não ligada a nenhum fixo.
+ */
+export function bancoDoFixo(f, txs, usados = new Set()) {
+  let best = null, bs = Infinity;
+  for (const t of txs) {
+    if (!t.external_id || t.recurring_id || t.id === f.id || t.account_id !== f.account_id || usados.has(t.id)) continue;
+    if (Math.sign(t.amount) !== Math.sign(f.amount) || !f.amount) continue;
+    if (Math.abs(t.amount - f.amount) > Math.abs(f.amount) * 0.1 + 0.01) continue;
+    const dd = Math.abs(diffDays(t.date, f.date));
+    if (dd > 7) continue;
+    const score = dd + (Math.abs(t.amount - f.amount) > 0.01 ? 3 : 0);
+    if (score < bs) { best = t; bs = score; }
+  }
+  return best;
+}
+/** Fixos lançados à mão (previsto ou já baixado) que o banco também trouxe: { fixo, banco }. */
+export function fixosDuplicados(txs, ignorar = new Set()) {
+  const usados = new Set(), out = [];
+  for (const f of txs.filter(t => t.recurring_id && !t.external_id && t.amount && !ignorar.has(t.id)).sort((a, b) => a.date.localeCompare(b.date))) {
+    const b = bancoDoFixo(f, txs, usados);
+    if (b) { usados.add(b.id); out.push({ fixo: f, banco: b }); }
+  }
+  return out;
+}
+/** O lançamento do banco passa a ser o fixo do mês (fica com a categoria do fixo). */
+export function patchFixoNoBanco(fixo, banco) {
+  const category = fixo.category || banco.category || null;
+  return { recurring_id: fixo.recurring_id, ref_month: fixo.ref_month, category, status: category ? 'conciliado' : 'a_conciliar',
+    ...(fixo.project_id && !banco.project_id ? { project_id: fixo.project_id } : {}) };
+}
+
+/**
  * Parcelas mensais. Com o dia de fechamento do cartão, a data de cada parcela é ajustada para não
  * pular de fatura em meses curtos (ex.: compra dia 29, fechamento dia 30, fevereiro com 28 dias).
  */
