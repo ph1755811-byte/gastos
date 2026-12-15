@@ -553,8 +553,8 @@ function viewFluxo() {
 
 function payableForm(tipo = 'pagar') {
   const accs = S.accounts.filter(a => !a.archived);
-  if (!accs.length) return toast('Cadastre primeiro uma conta.');
-  const def = myAccounts().find(a => a.kind === 'conta') || accs[0];
+  if (exigeContaPropria()) return;
+  const def = myAccounts().find(a => a.kind === 'conta') || myAccounts()[0];
   openModal(`<h2>${tipo === 'pagar' ? 'Nova conta a pagar' : 'Novo valor a receber'}</h2><form>
     <label>Descrição / fornecedor<input name="desc" required autofocus placeholder="${tipo === 'pagar' ? 'Ex.: Pedreiro João, Depósito de material' : 'Ex.: Reembolso, Venda'}"></label>
     <div class="grid2"><label>Valor${tipo === 'pagar' ? ' (total)' : ''}<input name="valor" inputmode="decimal" required placeholder="0,00"></label>
@@ -641,8 +641,8 @@ function viewQuote(q) {
 function quoteForm(q = {}, projectId) {
   const novo = !q.id;
   const accs = S.accounts.filter(a => !a.archived);
-  if (!accs.length) return toast('Cadastre primeiro uma conta (Mais → Contas e cartões).');
-  const def = q.account_id || (myAccounts().find(a => a.kind === 'conta') || accs[0]).id;
+  if (novo && exigeContaPropria()) return;
+  const def = q.account_id || (myAccounts().find(a => a.kind === 'conta') || myAccounts()[0]).id;
   openModal(`<h2>${novo ? 'Novo orçamento' : 'Editar orçamento'}</h2><form>
     ${S.projects.length ? `<label>Obra<select name="proj">${projOptions(q.project_id ?? projectId)}</select></label>` : ''}
     <label>Item / serviço<input name="item" list="itens" required value="${esc(q.item || '')}" placeholder="Móveis planejados, Pedreiro…" ${novo ? 'autofocus' : ''} id="qitem"></label>
@@ -885,12 +885,27 @@ function openModal(html, onSubmit) {
   return m;
 }
 const closeModal = () => { const m = $('#modal'); if (m.querySelector('form')?._busy) return; m.classList.add('hidden'); };
-const accOptions = (sel, list = myAccounts()) => list.map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${a.kind === 'cartao' ? '💳' : '🏦'} ${esc(a.name)}${S.members.length > 1 && a.owner_id !== me() ? ' · ' + esc(memberName(a.owner_id)) : ''}</option>`).join('');
+// contas separadas por dono: as minhas primeiro; as dos outros num grupo com o nome da pessoa
+const accOptions = (sel, list = myAccounts()) => {
+  const opt = a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${a.kind === 'cartao' ? '💳' : '🏦'} ${esc(a.name)}${S.members.length > 1 && a.owner_id !== me() ? ' · ' + esc(memberName(a.owner_id)) : ''}</option>`;
+  const minhas = list.filter(a => a.owner_id === me()), outras = list.filter(a => a.owner_id !== me());
+  if (!outras.length) return minhas.map(opt).join('');
+  const donos = [...new Set(outras.map(a => a.owner_id))];
+  return (minhas.length ? `<optgroup label="Minhas contas">${minhas.map(opt).join('')}</optgroup>` : '')
+    + donos.map(o => `<optgroup label="Contas de ${esc(memberName(o))}">${outras.filter(a => a.owner_id === o).map(opt).join('')}</optgroup>`).join('');
+};
+// quem ainda não cadastrou a própria conta não pode lançar receita/fixo/importação na conta do outro sem querer
+function exigeContaPropria() {
+  if (myAccounts().length) return false;
+  toast('Primeiro cadastre a SUA conta (ou cartão). Assim o lançamento fica no seu nome e não no de outra pessoa.', 6000);
+  accountForm();
+  return true;
+}
 
 function txForm(t = {}) {
   const novo = !t.id, entrada = t.amount > 0;
   const accs = novo ? myAccounts() : S.accounts.filter(a => !a.archived || a.id === t.account_id);
-  if (novo && !accs.length) { toast('Cadastre primeiro uma conta ou cartão (Mais → Contas).'); return; }
+  if (novo && exigeContaPropria()) return;
   const acc = accById(t.account_id) || accs.find(a => a.kind === 'cartao') || accs[0];
   openModal(`<h2>${novo ? 'Novo lançamento' : 'Editar lançamento'}</h2><form>
     <div class="seg wide"><label><input type="radio" name="tipo" value="saida" ${entrada ? '' : 'checked'}>Saída</label><label><input type="radio" name="tipo" value="entrada" ${entrada ? 'checked' : ''}>Entrada</label></div>
@@ -981,14 +996,15 @@ function accountForm(a = {}) {
 
 function recForm(r = {}) {
   const novo = !r.id;
-  const accs = S.accounts.filter(a => !a.archived);
-  if (!accs.length) return toast('Cadastre primeiro uma conta ou cartão.');
+  const accs = S.accounts.filter(a => !a.archived || a.id === r.account_id);
+  if (novo && exigeContaPropria()) return;
+  const defAcc = r.account_id || (myAccounts().find(a => a.kind === 'conta') || myAccounts()[0]).id;
   openModal(`<h2>${novo ? 'Novo fixo' : 'Editar fixo'}</h2><form>
     <div class="seg wide"><label><input type="radio" name="kind" value="despesa" ${r.kind !== 'receita' ? 'checked' : ''}>Gasto fixo</label><label><input type="radio" name="kind" value="receita" ${r.kind === 'receita' ? 'checked' : ''}>Recebimento</label></div>
     <label>Descrição<input name="desc" required value="${esc(r.description || '')}" placeholder="Ex.: Aluguel, Salário, Escola"></label>
     <div class="grid2"><label>Valor<input name="valor" inputmode="decimal" required value="${r.amount != null ? String(r.amount).replace('.', ',') : ''}"></label>
     <label>Dia do mês<input name="day" type="number" min="1" max="31" required value="${r.day || ''}"></label></div>
-    <label>Conta / cartão<select name="acc">${accOptions(r.account_id, accs)}</select></label>
+    <label>Conta / cartão (de quem é)<select name="acc">${accOptions(defAcc, accs)}</select></label>
     <label>Categoria<input name="cat" list="cats" value="${esc(r.category || '')}"></label>
     <label class="check"><input type="checkbox" name="active" ${r.active !== false ? 'checked' : ''}> Ativo</label>
     <button class="primary" value="salvar">Salvar</button>
@@ -1028,7 +1044,7 @@ function payForm(card, key) {
 
 function importForm() {
   const accs = S.accounts.filter(a => !a.archived);
-  if (!accs.length) return toast('Cadastre primeiro a conta ou o cartão.');
+  if (exigeContaPropria()) return;
   openModal(`<h2>Importar do Nubank</h2><form>
     <label>Para qual conta/cartão?<select name="acc">${accOptions(myAccounts()[0]?.id, accs)}</select></label>
     <label>Arquivo CSV<input type="file" name="file" accept=".csv,text/csv" required></label>
