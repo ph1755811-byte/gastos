@@ -63,9 +63,15 @@ async function afterLogin() {
   await ensureRecurring();
   renderShell(); render();
   if (S.mostrarConvite) { S.mostrarConvite = false; conviteModal(); }
-  db.subscribe(debounce(async () => { await reload(); if (L.monthKey(L.todayISO()) !== S.mesFixos) await ensureRecurring(); render(); }, 400));
+  db.subscribe(debounce(async () => { await reload(); if (L.monthKey(L.todayISO()) !== S.mesFixos) await ensureRecurring(); renderSeguro(); }, 400));
 }
 async function reload() { Object.assign(S, await db.loadAll()); }
+// atualização ao vivo: espera a pessoa terminar de digitar na tela antes de redesenhar
+function renderSeguro() {
+  const a = document.activeElement;
+  if (a && a.closest?.('#view') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) { clearTimeout(renderSeguro.t); renderSeguro.t = setTimeout(renderSeguro, 1500); return; }
+  render();
+}
 async function ensureRecurring() {
   S.mesFixos = L.monthKey(L.todayISO());
   const rows = L.recurringToCreate(S.recurring, S.transactions, S.mesFixos);
@@ -141,7 +147,7 @@ function conviteModal() {
 }
 
 // ================================================================ estrutura
-const TABS = [['inicio', '🏠', 'Início'], ['lancamentos', '📋', 'Extrato'], ['conciliar', '✅', 'Conciliar'], ['agenda', '📅', 'Agenda'], ['obras', '🏗️', 'Obras'], ['orcamentos', '📄', 'Orçamentos'], ['mais', '⚙️', 'Mais']];
+const TABS = [['inicio', '🏠', 'Início'], ['lancamentos', '📋', 'Extrato'], ['conciliar', '✅', 'Conciliar'], ['agenda', '📅', 'Agenda'], ['orcamentos', '📄', 'Orçamentos'], ['mais', '⚙️', 'Mais']];
 function renderShell() {
   document.body.innerHTML = `
   <header class="top">
@@ -227,7 +233,10 @@ function txRow(t, extra = '') {
 
 // ================================================================ telas
 function render() {
-  document.querySelectorAll('[data-action="tab"]').forEach(b => b.classList.toggle('on', b.dataset.v === S.view));
+  document.querySelectorAll('[data-action="tab"]').forEach(b => b.classList.toggle('on', b.dataset.v === (S.view === 'obras' ? 'orcamentos' : S.view)));
+  const fab = $('.fab');
+  if (fab) fab.setAttribute('aria-label', { orcamentos: 'Novo orçamento', obras: S.obra ? 'Novo orçamento da obra' : 'Nova obra' }[S.view]
+    || (S.view === 'agenda' && S.agenda === 'fixos' ? 'Novo fixo' : S.view === 'agenda' && S.agenda === 'pagar' ? 'Nova conta a pagar' : 'Novo lançamento'));
   document.querySelectorAll('[data-action="scope"]').forEach(b => b.classList.toggle('on', b.dataset.v === S.scope));
   const pend = S.transactions.filter(t => t.status === 'a_conciliar').length;
   const bp = $('#b-conciliar'); if (bp) bp.textContent = pend || '';
@@ -299,7 +308,7 @@ function viewInicio() {
   const today = L.todayISO(), mk = L.monthKey(today);
   const contaIds = new Set(contas.map(a => a.id));
   const saldo = sum(contas.map(balance));
-  const prevRest = sum(S.transactions.filter(t => t.status === 'previsto' && contaIds.has(t.account_id) && L.monthKey(t.date) === mk).map(t => t.amount));
+  const prevRest = sum(S.transactions.filter(t => t.status === 'previsto' && contaIds.has(t.account_id) && L.monthKey(t.date) <= mk).map(t => t.amount));
   const allInv = cards.flatMap(c => invoices(c).map(i => ({ ...i, card: c })));
   const fatMes = allInv.filter(i => L.monthKey(i.dueDate) === mk && i.remaining > 0.01);
   const previsto = L.round2(saldo + prevRest - sum(fatMes.map(i => i.remaining)));
@@ -550,7 +559,8 @@ function viewOrcamentos() {
     return `<section class="card"><div class="row"><h3>${esc(g[0].item)}</h3><small class="muted">${esc(projName(g[0].project_id) || 'sem obra')}</small></div>
       <ul class="list">${g.map(q => quoteLi(q).replace('</b></li>', `</b></li>`).replace(`<i class="b st-cotacao">`, menor !== null && q.total === menor ? `<i class="b ok">mais barato</i> <i class="b st-cotacao">` : `<i class="b st-cotacao">`)).join('')}</ul></section>`;
   }).join('') || '<section class="card"><p>Lance aqui os orçamentos das obras (móveis planejados, pedreiro, elétrica…). Compare fornecedores e, ao aprovar, o app agenda os pagamentos e alimenta a obra, a agenda e o fluxo de caixa.</p></section>'}
-  <button class="primary block" data-action="quote-new" data-v="${f !== 'todas' && f !== 'sem' ? f : ''}">+ Novo orçamento</button>`;
+  <button class="primary block" data-action="quote-new" data-v="${f !== 'todas' && f !== 'sem' ? f : ''}">+ Novo orçamento</button>
+  <button class="ghost block" data-action="obra">🏗️ ${S.projects.length ? 'Obras: orçamento total, pago e a pagar' : 'Agrupar orçamentos por obra (opcional)'}</button>`;
 }
 function viewQuote(q) {
   const p = L.quoteProgress(q, S.transactions);
@@ -564,7 +574,7 @@ function viewQuote(q) {
     recusado: `<div class="grid2 btns"><button data-action="quote-status" data-id="${q.id}" data-v="cotacao">Voltar para cotação</button><button class="danger" data-action="quote-del" data-id="${q.id}">Excluir</button></div>`,
     concluido: `<div class="grid2 btns"><button data-action="quote-status" data-id="${q.id}" data-v="aprovado">Reabrir</button><button data-action="quote-edit" data-id="${q.id}">Editar</button></div>`,
   }[q.status];
-  return `<button class="ghost small" data-action="quote">‹ Todos os orçamentos</button>
+  return `<div class="row"><button class="ghost small" data-action="quote">‹ Todos os orçamentos</button><button class="small primary" data-action="quote-new" data-v="${q.project_id || ''}">+ Novo orçamento</button></div>
   <section class="card"><div class="row"><h2>${esc(q.item)}</h2><i class="b st-${q.status}">${ST_ORC[q.status]}</i></div>
     <p><b>${esc(q.supplier)}</b>${q.project_id ? ` · 🏗️ ${esc(projName(q.project_id))}` : ''}</p>
     <b class="big">${money(q.total)}</b>
@@ -610,7 +620,8 @@ function quoteForm(q = {}, projectId) {
     if (novo) {
       const [criado] = await db.insert('quotes', row);
       S.quote = criado.id; S.view = 'orcamentos';
-      if (fd.aprovar) { await reload(); await approveQuote(criado); }
+      await reload(); render();
+      if (fd.aprovar) { try { await approveQuote(criado); } catch (e) { toast('Orçamento salvo, mas não foi aprovado: ' + (e.message || e), 6000); } }
     } else {
       await db.update('quotes', q.id, row);
       if (q.status === 'aprovado') {
@@ -663,7 +674,7 @@ function quoteExtraForm(q) {
   const accs = S.accounts.filter(a => !a.archived);
   openModal(`<h2>Pagamento extra — ${esc(q.supplier)}</h2><form>
     <label>Descrição<input name="desc" required value="${esc(q.item)} — ${esc(q.supplier)} (extra)"></label>
-    <div class="grid2"><label>Valor<input name="valor" inputmode="decimal" required autofocus></label><label>Data<input type="date" name="date" value="${L.todayISO()}"></label></div>
+    <div class="grid2"><label>Valor<input name="valor" inputmode="decimal" required autofocus></label><label>Data<input type="date" name="date" required value="${L.todayISO()}"></label></div>
     <label>Pagar com<select name="acc">${accOptions(q.account_id, accs)}</select></label>
     <label class="check"><input type="checkbox" name="pago" checked> Já foi pago</label>
     <label class="check"><input type="checkbox" name="aditivo" checked> Somar ao total do orçamento (aditivo)</label>
@@ -778,7 +789,8 @@ function viewObras() {
     <div class="row"><h3>🏗️ ${esc(p.name)}</h3><b>${money(n.realizado)}</b></div>${obraBar(n)}
     <small class="muted">${n.orc ? `Orçamento ${money(n.orc)} · a pagar ${money(n.aPagar)} · saldo <span class="${n.saldo < 0 ? 'neg' : ''}">${money(n.saldo)}</span>` : `a pagar ${money(n.aPagar)} · sem orçamento definido`}</small></section>`; }).join('')
     || '<section class="card"><p>Cadastre cada obra ou reforma para acompanhar orçamento, gastos e contas a pagar separadamente.</p></section>'}
-  <button class="primary block" data-action="project-new">+ Nova obra / centro de custo</button>`;
+  <button class="primary block" data-action="project-new">+ Nova obra / centro de custo</button>
+  <button class="ghost block" data-action="tab" data-v="orcamentos">‹ Voltar para Orçamentos</button>`;
 }
 function projectForm(p = {}) {
   openModal(`<h2>${p.id ? 'Editar obra' : 'Nova obra / centro de custo'}</h2><form>
@@ -798,17 +810,33 @@ function openModal(html, onSubmit) {
   m.classList.remove('hidden');
   const f = m.querySelector('form');
   if (f) f.addEventListener('click', e => { const b = e.target.closest('button'); if (b) f._sub = b.value; });
-  if (f && onSubmit) f.addEventListener('submit', e => {
-    e.preventDefault();
-    if (f._busy) return;
-    const fd = Object.fromEntries(new FormData(f)); fd._submitter = e.submitter?.value || f._sub;
-    f._busy = true; f.querySelectorAll('button').forEach(b => b.disabled = true);
-    safe(async () => { try { const keep = await onSubmit(fd, f); if (keep !== true) { closeModal(); await reload(); render(); } } finally { f._busy = false; f.querySelectorAll('button').forEach(b => b.disabled = false); } });
-  });
+  if (f && onSubmit) {
+    f.insertAdjacentHTML('beforeend', '<p class="form-erro" role="alert"></p>');
+    f.addEventListener('input', () => { f.querySelector('.form-erro').textContent = ''; });
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (f._busy) return;
+      const fd = Object.fromEntries(new FormData(f)); fd._submitter = e.submitter?.value || f._sub; f._sub = null;
+      document.activeElement?.blur?.();
+      const btn = e.submitter || f.querySelector('button.primary'), texto = btn?.textContent;
+      f._busy = true; f.querySelectorAll('button').forEach(b => b.disabled = true); if (btn) btn.textContent = 'Salvando…';
+      try {
+        const keep = await onSubmit(fd, f);
+        if (keep !== true) { if (m.contains(f)) m.classList.add('hidden'); await reload(); render(); }
+      } catch (err) {
+        console.error(err);
+        const msg = String(err.message || err);
+        if (msg === 'SESSAO' || /JWT|not authenticated/i.test(msg)) return sessaoPerdida();
+        f.querySelector('.form-erro').textContent = '⚠️ ' + msg;
+      } finally {
+        f._busy = false; f.querySelectorAll('button').forEach(b => b.disabled = false); if (btn && texto) btn.textContent = texto;
+      }
+    });
+  }
   setTimeout(() => m.querySelector('[autofocus]')?.focus(), 50);
   return m;
 }
-const closeModal = () => $('#modal').classList.add('hidden');
+const closeModal = () => { const m = $('#modal'); if (m.querySelector('form')?._busy) return; m.classList.add('hidden'); };
 const accOptions = (sel, list = myAccounts()) => list.map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${a.kind === 'cartao' ? '💳' : '🏦'} ${esc(a.name)}${S.members.length > 1 && a.owner_id !== me() ? ' · ' + esc(memberName(a.owner_id)) : ''}</option>`).join('');
 
 function txForm(t = {}) {
@@ -932,7 +960,7 @@ function payForm(card, key) {
   const contas = myAccounts().filter(a => a.kind === 'conta');
   openModal(`<h2>Pagar fatura ${esc(card.name)}</h2><p>${L.monthLabel(key)} · falta ${money(inv.remaining)}</p><form>
     <label>Valor<input name="valor" inputmode="decimal" required value="${String(inv.remaining).replace('.', ',')}"></label>
-    <div class="grid2"><label>Data<input type="date" name="date" value="${L.todayISO()}"></label>
+    <div class="grid2"><label>Data<input type="date" name="date" required value="${L.todayISO()}"></label>
     <label>Pagar com<select name="acc">${accOptions(contas[0]?.id, contas)}</select></label></div>
     <button class="primary">Registrar pagamento</button></form>`, async fd => {
     const v = Math.abs(L.parseMoney(fd.valor)); if (!v) throw new Error('Valor inválido');
@@ -996,17 +1024,27 @@ async function conciliar(id, category, lembrar, project_id) {
   await reload(); render();
 }
 
+const EM_ANDAMENTO = new Set();
 function onClick(e) {
   const el = e.target.closest('[data-action]'); if (!el) return;
   const { action, v, id } = el.dataset;
-  const go = fn => { e.preventDefault(); safe(fn); };
+  const go = fn => { e.preventDefault(); const k = action + (id || v || ''); if (EM_ANDAMENTO.has(k)) return; EM_ANDAMENTO.add(k); el.classList.add('wait'); safe(fn).finally(() => { EM_ANDAMENTO.delete(k); el.classList?.remove('wait'); }); };
   switch (action) {
     case 'tab': S.view = v; if (el.closest('.tabs')) { S.quote = null; S.obra = null; } render(); scrollTo(0, 0); break;
     case 'scope': S.scope = v; render(); break;
     case 'owner': S.owner = v; render(); break;
     case 'month': S.month = L.addMonthKey(S.month, +v); render(); break;
     case 'inv': S.cardInv[el.dataset.card] = v; render(); break;
-    case 'add': txForm(); break;
+    case 'add': {
+      // o "+" abre o formulário da aba em que a pessoa está
+      if (S.view === 'orcamentos') { const q = S.quote && S.quotes.find(x => x.id === S.quote); quoteForm({}, q?.project_id || (S.orcObra !== 'todas' && S.orcObra !== 'sem' ? S.orcObra : null)); }
+      else if (S.view === 'obras' && S.obra) quoteForm({}, S.obra);
+      else if (S.view === 'obras') projectForm();
+      else if (S.view === 'agenda' && S.agenda === 'fixos') recForm();
+      else if (S.view === 'agenda' && S.agenda === 'pagar') payableForm('pagar');
+      else txForm();
+      break;
+    }
     case 'edit': if (e.target.closest('button') && e.target.closest('button') !== el) return; txForm(S.transactions.find(t => t.id === id)); break;
     case 'confirm': go(async () => { const t = S.transactions.find(t => t.id === id); await db.update('transactions', id, { status: t.category ? 'conciliado' : 'a_conciliar', ...(t.date > L.todayISO() ? { date: L.todayISO() } : {}) }); toast('Baixado ✓'); await reload(); render(); }); break;
     case 'close': closeModal(); break;

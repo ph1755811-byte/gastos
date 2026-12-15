@@ -22,7 +22,7 @@ class SupaDB {
   ok({ data, error }) { if (error) throw new Error(error.message); return data; }
   async user() { const { data } = await this.c.auth.getSession(); return data.session?.user || null; }
   async signIn(email, password) { this.ok(await this.c.auth.signInWithPassword({ email, password })); }
-  async signUp(email, password) { const r = this.ok(await this.c.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } })); return !!r.session; }
+  async signUp(email, password) { const r = this.ok(await this.c.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname + location.search } })); return !!r.session; }
   async signOut() { await this.c.auth.signOut(); }
 
   async loadProfile() {
@@ -53,8 +53,9 @@ class SupaDB {
     return out;
   }
   async loadAll() {
-    const [accounts, transactions, recurring, rules, projects, quotes] = await Promise.all(TABLES.map(t => this.all(t)));
-    return { accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum), quotes: quotes.map(fixNum) };
+    const [accounts, transactions, recurring, rules, projects, quotes, members] = await Promise.all([...TABLES.map(t => this.all(t)),
+      this.c.from('members').select('id,name,household_id').eq('household_id', this.hid).then(r => this.ok(r))]);
+    return { accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum), quotes: quotes.map(fixNum), members };
   }
   async insert(table, rows) {
     rows = (Array.isArray(rows) ? rows : [rows]).map(r => ({ ...r, household_id: this.hid }));
@@ -73,8 +74,8 @@ class SupaDB {
   async updateMe(patch) { const u = await this.user(); this.ok(await this.c.from('members').update(patch).eq('id', u.id)); }
   subscribe(cb) {
     const ch = this.c.channel('casa');
-    for (const t of [...TABLES, 'members']) ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, cb);
-    ch.subscribe();
+    for (const t of TABLES) ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, cb);
+    ch.subscribe(st => { if (st !== 'SUBSCRIBED') console.warn('tempo real:', st); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) cb(); });
   }
   // ---------- Open Finance (Meu Pluggy)

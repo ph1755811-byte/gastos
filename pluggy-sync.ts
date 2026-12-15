@@ -147,13 +147,21 @@ async function pluggy(path, apiKey, init = {}) {
   if (!r.ok) throw new Error(`Pluggy ${path.split('?')[0]}: ${r.status} ${body.code || ''} ${body.message || ''}`.trim());
   return body;
 }
+export function proximaPagina(next, accountId, de, ate) {
+  if (!next) return null;
+  let q = String(next);
+  if (/^https?:\/\//.test(q)) { const u = new URL(q); q = u.search; }
+  else if (!q.startsWith('?')) q = `?accountId=${encodeURIComponent(accountId)}&after=${encodeURIComponent(q)}`;
+  if (!/[?&]dateFrom=/.test(q)) q += `&dateFrom=${de}&dateTo=${ate}`;
+  return q;
+}
 async function transacoes(apiKey, accountId, de, ate) {
   const out = [];
   let q = `?accountId=${encodeURIComponent(accountId)}&dateFrom=${de}&dateTo=${ate}`;
   for (let i = 0; i < 50 && q; i++) {
     const page = await pluggy('/v2/transactions' + q, apiKey);
     out.push(...(page.results || []));
-    q = page.next ? (page.next.includes('dateFrom') ? page.next : `${page.next}&dateFrom=${de}&dateTo=${ate}`) : null;
+    q = proximaPagina(page.next, accountId, de, ate);
   }
   return out;
 }
@@ -179,6 +187,7 @@ async function sincronizarPessoa(sql, link) {
   const ocupadas = new Set(Object.values(mapa));
   for (const pa of contasPluggy) {
     if (mapa[pa.id]) continue;
+    if (pa.type === 'BANK' && pa.subtype && pa.subtype !== 'CHECKING_ACCOUNT') continue; // poupança: só se a pessoa vincular à mão
     const kind = pa.type === 'CREDIT' ? 'cartao' : 'conta';
     const livres = minhas.filter((a) => a.kind === kind && !ocupadas.has(a.id));
     if (livres.length === 1) { mapa[pa.id] = livres[0].id; ocupadas.add(livres[0].id); }
@@ -214,7 +223,10 @@ async function sincronizarPessoa(sql, link) {
 
   const semVinculo = contasPluggy.filter((pa) => !mapa[pa.id]).length;
   const status = [`${novos} novo(s), ${conciliados} conciliado(s) com o que já existia`, semVinculo ? `${semVinculo} conta(s) do banco sem vínculo — escolha em Mais → Open Finance` : '', ...avisos].filter(Boolean).join(' · ');
-  await sql`update pluggy_links set accounts = ${sql.json(contasPluggy)}, account_map = ${sql.json(mapa)}, last_sync_at = now(), last_status = ${status} where member_id = ${link.member_id}`;
+  if (avisos.length && !contasPluggy.length)
+    await sql`update pluggy_links set accounts = ${sql.json(contasPluggy)}, account_map = ${sql.json(mapa)}, last_status = ${status} where member_id = ${link.member_id}`;
+  else
+    await sql`update pluggy_links set accounts = ${sql.json(contasPluggy)}, account_map = ${sql.json(mapa)}, last_sync_at = now(), last_status = ${status} where member_id = ${link.member_id}`;
   return { novos, conciliados, contas: contasPluggy.length, semVinculo, avisos, status };
 }
 
@@ -243,7 +255,7 @@ async function handler(req) {
       try { resultados.push({ membro: link.member_id, ...(await sincronizarPessoa(sql, link)) }); }
       catch (e) {
         const msg = `Erro: ${e.message}`;
-        await sql`update pluggy_links set last_status = ${msg}, last_sync_at = now() where member_id = ${link.member_id}`;
+        await sql`update pluggy_links set last_status = ${msg} where member_id = ${link.member_id}`;
         resultados.push({ membro: link.member_id, erro: msg });
       }
     }

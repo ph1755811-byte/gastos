@@ -16,7 +16,7 @@ export const round2 = v => Math.round((Number(v) || 0) * 100) / 100;
 /** Aceita "R$ 1.234,56", "-45,90", "45.9", "1.234", 12.5 … */
 export function parseMoney(s) {
   if (typeof s === 'number') return s;
-  s = String(s ?? '').trim();
+  s = String(s ?? '').trim().replace(/[\u2212\u2013\u2014]/g, '-');
   const neg = s.includes('-');
   let v = s.replace(/[^\d,.]/g, '');
   if (/,\d{1,2}$/.test(v)) v = v.replace(/\./g, '').replace(',', '.');
@@ -326,13 +326,19 @@ export function quoteSchedule(q, pago = 0, hoje = todayISO(), { pagas = 0, repro
   }
   if (resto > 0.009) {
     const N = Math.max(1, parseInt(q.installments, 10) || 1);
-    const abertas = Math.max(1, N - pagas);               // parcelas que ainda faltam
-    const inicio = q.first_due ? addMonths(q.first_due, Math.min(pagas, N - 1)) : (entrada > 0 ? addMonths(dataEntrada, 1) : hoje);
+    if (pagas >= N) {
+      // todas as parcelas já pagas e ainda sobra valor (ex.: aditivo): um pagamento de saldo
+      rows.push({ ...base, date: ajusta(q.first_due ? addMonths(q.first_due, N) : hoje), amount: -resto, description: `${nome} (saldo)`, installment: null });
+      return rows;
+    }
+    const abertas = N - pagas;                            // parcelas que ainda faltam
+    let inicio = q.first_due ? addMonths(q.first_due, pagas) : (entrada > 0 ? addMonths(dataEntrada, 1) : hoje);
+    if (reprogramar && inicio < hoje) inicio = hoje;      // atrasadas: recomeça hoje e segue mês a mês
     const per = round2(resto / abertas);
     for (let i = 0; i < abertas; i++) {
-      const k = N - abertas + i + 1;
+      const k = pagas + i + 1;
       const amount = i === abertas - 1 ? round2(resto - per * (abertas - 1)) : per;
-      rows.push({ ...base, date: ajusta(addMonths(inicio, i)), amount: -amount,
+      rows.push({ ...base, date: addMonths(inicio, i), amount: -amount,
         description: N > 1 ? `${nome} (${k}/${N})` : nome, installment: N > 1 ? `${k}/${N}` : null });
     }
   }
