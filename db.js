@@ -72,6 +72,7 @@ class SupaDB {
   }
   async updateHousehold(patch) { this.ok(await this.c.from('households').update(patch).eq('id', this.hid)); }
   async updateMe(patch) { const u = await this.user(); this.ok(await this.c.from('members').update(patch).eq('id', u.id)); }
+  async updateMember(id, patch) { const r = this.ok(await this.c.from('members').update(patch).eq('id', id).select('id')); if (!r.length) throw new Error('Sem permissão para alterar este membro.'); }
   subscribe(cb) {
     const ch = this.c.channel('casa');
     for (const t of TABLES) ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, cb);
@@ -114,7 +115,7 @@ class LocalDB {
   reset() {
     const hid = uuid(), me = uuid(), esposa = uuid();
     this.s = {
-      household: { id: hid, name: 'Nossa casa', invite_code: 'DEMO1234' },
+      household: { id: hid, admin_id: me, name: 'Nossa casa', invite_code: 'DEMO1234' },
       members: [{ id: me, household_id: hid, name: 'Você', ingest_token: 'demo' }, { id: esposa, household_id: hid, name: 'Esposa', ingest_token: 'demo2' }],
       accounts: [], transactions: [], recurring: [], rules: [], projects: [], quotes: [],
     };
@@ -149,6 +150,7 @@ class LocalDB {
   }
   async updateHousehold(patch) { Object.assign(this.s.household, patch); this.save(); }
   async updateMe(patch) { Object.assign(this.s.members[0], patch); this.save(); }
+  async updateMember(id, patch) { Object.assign(this.s.members.find(m => m.id === id), patch); this.save(); }
   async regenerateToken() { return 'demo'; }
   subscribe(cb) { window.addEventListener('storage', e => { if (e.key === KEY && e.newValue) { this.s = JSON.parse(e.newValue); cb(); } }); }
   ingestInfo() { return null; }

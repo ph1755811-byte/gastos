@@ -174,6 +174,9 @@ const scopeTx = () => { const ids = scopeIds(); return S.transactions.filter(t =
 const balance = a => L.accountBalance(a, S.transactions);
 const ruleCat = key => (S.rules.find(r => r.merchant_key === key) || {}).category || null;
 const myAccounts = () => S.accounts.filter(a => !a.archived && a.owner_id === me());
+// administrador da casa (quem criou): pode lançar e pagar também nas contas dos outros e mudar o nome deles
+const isAdmin = () => isDemo || (S.household?.admin_id && S.household.admin_id === me());
+const podeMexer = a => a && (a.owner_id === me() || isAdmin());
 const projName = id => (S.projects.find(p => p.id === id) || {}).name;
 const activeProjects = () => S.projects.filter(p => p.active !== false);
 const projOptions = sel => `<option value="">— nenhuma —</option>` + S.projects.filter(p => p.active !== false || p.id === sel).map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
@@ -444,7 +447,7 @@ function viewCartoes() {
       <div class="chips scroll">${shown.map(i => `<button data-action="inv" data-card="${c.id}" data-v="${i.key}" class="${i.key === sel.key ? 'on' : ''} st-${i.status}">${L.monthLabel(i.key).split(' ')[0].slice(0, 3)}/${i.key.slice(2, 4)}<br><small>${money(i.total)}</small></button>`).join('')}</div>
       <div class="invhead"><div><small>Fatura de ${L.monthLabel(sel.key)} · <span class="st-${sel.status}">${STATUS_FAT[sel.status]}</span></small>
         <b>${money(sel.total)}</b><small>fecha ${L.fmtDate(sel.closeDate)} · vence ${L.fmtDate(sel.dueDate)}${sel.paid ? ` · pago ${money(sel.paid)}` : ''}</small></div>
-        ${sel.remaining > 0.01 && c.owner_id === me() ? `<button class="primary small" data-action="pay" data-card="${c.id}" data-v="${sel.key}">Pagar</button>` : ''}</div>
+        ${sel.remaining > 0.01 && podeMexer(c) ? `<button class="primary small" data-action="pay" data-card="${c.id}" data-v="${sel.key}">Pagar</button>` : ''}</div>
       <ul class="txlist">${sel.items.map(txRow).join('') || '<li class="muted pad">Sem compras nesta fatura.</li>'}</ul>
     </section>`;
   }).join('');
@@ -480,7 +483,8 @@ function viewMais() {
   </section>
   <section class="card"><h3>Regras aprendidas (${S.rules.length})</h3><ul class="list">${S.rules.slice().sort((a, b) => a.merchant_key.localeCompare(b.merchant_key)).map(r => `<li><span>${esc(r.merchant_key)} → <b>${esc(r.category)}</b></span><button class="small ghost" data-action="rule-del" data-id="${r.id}">×</button></li>`).join('') || '<li class="muted">As regras aparecem conforme vocês conciliam.</li>'}</ul></section>
   <section class="card"><h3>Casa</h3>
-    <p>Membros: ${S.members.map(m => esc(m.name)).join(', ')}</p>
+    <ul class="list">${S.members.map(m => `<li ${m.id === me() || isAdmin() ? `data-action="member-edit" data-id="${m.id}"` : ''}><span>👤 ${esc(m.name)}${m.id === me() ? ' <small>(você)</small>' : ''}${S.household?.admin_id === m.id ? ' <small>· administrador</small>' : ''}</span>${m.id === me() || isAdmin() ? '<small class="muted">editar</small>' : ''}</li>`).join('')}</ul>
+    ${isAdmin() && S.members.length > 1 ? '<p class="small muted">Como administrador, você pode editar as contas, fixos, lançamentos e faturas de todos da casa (lançamentos marcados como 🔒 privados continuam só de quem criou).</p>' : ''}
     ${!isDemo ? `<p>Código de convite para a outra pessoa entrar: <b class="code">${esc(S.household.invite_code)}</b></p><button class="small" data-action="convite">Enviar convite pelo WhatsApp</button>` : ''}
     ${'Notification' in window ? `<button class="ghost small" data-action="notif">Notificações de pico: ${Notification.permission === 'granted' ? 'ativadas' : 'ativar'}</button>` : ''}
     ${isDemo ? `<button class="ghost small" data-action="demo-seed">Carregar dados de exemplo</button> <button class="ghost small danger" data-action="demo-reset">Apagar dados do demo</button>`
@@ -523,7 +527,7 @@ function viewPagar() {
   const item = e => `<li><span><b>${L.fmtDate(e.date)}</b> · ${esc(e.description)}<br><small>${{ fixo: 'fixo', agenda: 'agendado', fatura: e.aberta ? 'fatura aberta' : 'fatura fechada' }[e.tipo]}${S.scope === 'casa' ? ' · ' + esc(memberName(e.who)) : ''}${e.project_id ? ' · 🏗️ ' + esc(projName(e.project_id)) : ''}</small></span>
     <span class="right"><b class="${e.amount < 0 ? 'neg' : 'pos'}">${money(e.amount)}</b>
     ${e.id ? `<span class="acts"><button class="small ghost" data-action="edit" data-id="${e.id}">Editar</button><button class="small primary" data-action="confirm" data-id="${e.id}">${e.amount < 0 ? 'Pagar' : 'Recebido'}</button></span>` : ''}
-    ${e.tipo === 'fatura' && accById(e.card)?.owner_id === me() ? `<span class="acts"><button class="small primary" data-action="pay" data-card="${e.card}" data-v="${e.key}">Pagar</button></span>` : ''}</span></li>`;
+    ${e.tipo === 'fatura' && podeMexer(accById(e.card)) ? `<span class="acts"><button class="small primary" data-action="pay" data-card="${e.card}" data-v="${e.key}">Pagar</button></span>` : ''}</span></li>`;
   return `<div class="grid2"><div class="card kpi"><small>A pagar em 30 dias</small><b class="neg">${money(sum(in30.filter(e => e.amount < 0).map(e => e.amount)))}</b></div>
     <div class="card kpi"><small>A receber em 30 dias</small><b class="pos">${money(sum(in30.filter(e => e.amount > 0).map(e => e.amount)))}</b></div></div>
   <div class="grid2 btns"><button class="primary" data-action="payable-new" data-v="pagar">+ Conta a pagar</button><button data-action="payable-new" data-v="receber">+ A receber</button></div>
@@ -904,7 +908,7 @@ function exigeContaPropria() {
 
 function txForm(t = {}) {
   const novo = !t.id, entrada = t.amount > 0;
-  const accs = novo ? myAccounts() : S.accounts.filter(a => !a.archived || a.id === t.account_id);
+  const accs = novo ? S.accounts.filter(a => !a.archived && podeMexer(a)) : S.accounts.filter(a => !a.archived || a.id === t.account_id);
   if (novo && exigeContaPropria()) return;
   const acc = accById(t.account_id) || accs.find(a => a.kind === 'cartao') || accs[0];
   openModal(`<h2>${novo ? 'Novo lançamento' : 'Editar lançamento'}</h2><form>
@@ -953,6 +957,16 @@ function txForm(t = {}) {
   d?.addEventListener('change', () => { if (!c.value) c.value = ruleCat(L.merchantKey(d.value)) || ''; });
   const syncParc = () => { const lp = $('#lparc'); if (lp) lp.classList.toggle('hidden', accById($('#facc').value)?.kind !== 'cartao'); };
   $('#facc')?.addEventListener('change', syncParc); syncParc();
+}
+
+function memberForm(m) {
+  if (!m) return;
+  openModal(`<h2>Editar ${m.id === me() ? 'meu nome' : esc(m.name)}</h2><form>
+    <label>Nome<input name="nome" required value="${esc((m.name || '').trim())}"></label>
+    <button class="primary">Salvar</button></form>`, async fd => {
+    await db.updateMember(m.id, { name: fd.nome.trim() });
+    await reload();
+  });
 }
 
 function accountForm(a = {}) {
@@ -1028,7 +1042,8 @@ function recForm(r = {}) {
 
 function payForm(card, key) {
   const inv = invoices(card).find(i => i.key === key);
-  const contas = myAccounts().filter(a => a.kind === 'conta');
+  const contas = S.accounts.filter(a => !a.archived && a.kind === 'conta' && podeMexer(a))
+    .sort((a, b) => (b.owner_id === card.owner_id) - (a.owner_id === card.owner_id));   // conta do dono do cartão primeiro
   openModal(`<h2>Pagar fatura ${esc(card.name)}</h2><p>${L.monthLabel(key)} · falta ${money(inv.remaining)}</p><form>
     <label>Valor<input name="valor" inputmode="decimal" required value="${String(inv.remaining).replace('.', ',')}"></label>
     <div class="grid2"><label>Data<input type="date" name="date" required value="${L.todayISO()}"></label>
@@ -1140,6 +1155,7 @@ function onClick(e) {
     case 'quote-del': go(async () => { await deleteQuote(S.quotes.find(q => q.id === id)); await reload(); render(); }); break;
     case 'account-new': accountForm(); break;
     case 'account-edit': accountForm(accById(id)); break;
+    case 'member-edit': memberForm(S.members.find(m => m.id === id)); break;
     case 'rec-new': recForm(); break;
     case 'rec-edit': recForm(S.recurring.find(r => r.id === id)); break;
     case 'pay': payForm(accById(el.dataset.card), v); break;

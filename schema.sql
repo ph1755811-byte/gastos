@@ -162,6 +162,7 @@ begin
   if exists (select 1 from members where id = auth.uid()) then raise exception 'você já participa de uma casa'; end if;
   insert into households(name) values (p_name) returning id into h;
   insert into members(id, household_id, name) values (auth.uid(), h, p_member_name);
+  update households set admin_id = auth.uid() where id = h;
   return h;
 end $$;
 
@@ -583,3 +584,22 @@ select cron.schedule('pluggy-sync', '15 */6 * * *', $cron$
     body := '{}'::jsonb,
     timeout_milliseconds := 120000)
 $cron$);
+
+-- ---------------------------------------------------------------------
+-- Administrador da casa: quem criou a casa. Pode editar os dados de todos os membros
+-- (contas, fixos, lançamentos não privados, orçamentos — já liberados para a casa) e também o nome dos membros.
+alter table households add column if not exists admin_id uuid references members(id) on delete set null;
+update households h set admin_id = (select m.id from members m where m.household_id = h.id order by m.created_at limit 1)
+ where admin_id is null;
+
+-- ninguém troca o administrador pelo app: só o nome da casa é editável
+revoke update on households from authenticated;
+grant update (name) on households to authenticated;
+
+-- nome dos membros: cada um o seu, e o administrador de todos da casa
+drop policy if exists members_upd on members;
+create policy members_upd on members for update using (
+  id = auth.uid()
+  or (household_id = my_household() and exists (select 1 from households h where h.id = household_id and h.admin_id = auth.uid())))
+  with check (household_id = my_household());
+
