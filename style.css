@@ -280,3 +280,6 @@ select { font-weight: 400; }
 .lead { display: flex; align-items: center; gap: .65rem; min-width: 0; } .lead > span:last-child, .lead > div:last-child { min-width: 0; }
 h3.lead { gap: .55rem; }
 .concil .row > .lead { flex: 1; }
+.ico.sigla { background: var(--m); color: var(--mt); } .ico.sigla svg { display: none; }
+.ico.sigla::after { content: attr(data-s); font-size: .74rem; font-weight: 700; letter-spacing: -.02em; }
+.ico.sm.sigla::after { font-size: .64rem; }

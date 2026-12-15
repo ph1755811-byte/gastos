@@ -172,40 +172,86 @@ const LOJAS = [
   [/sanepar/i, 'sanepar.com.br', '#00a0df'], [/embasa/i, 'embasa.ba.gov.br', '#0072bc'],
 ];
 
-// bancos: valem para o nome das contas e cartões
+// bancos: [nome da conta, como aparece no extrato (mais rígido), domínio, cor, sigla]
+// O segundo padrão é mais rígido para não confundir "caixa d'água" com a Caixa, por exemplo.
 const BANCOS = [
-  [/nubank|\bnu\b|nu pagamentos/i, 'nubank.com.br', '#820ad1'], [/ita[uú]/i, 'itau.com.br', '#ec7000'], [/bradesco/i, 'bradesco.com.br', '#cc092f'],
-  [/santander/i, 'santander.com.br', '#ec0000'], [/banco do brasil|\bbb\b/i, 'bb.com.br', '#fcfc30'], [/caixa|\bcef\b/i, 'caixa.gov.br', '#005ca9'],
-  [/\binter\b/i, 'inter.co', '#ff7a00'], [/\bc6\b/i, 'c6bank.com.br', '#242424'], [/btg/i, 'btgpactual.com', '#0d2240'], [/\bxp\b/i, 'xpi.com.br', '#000000'],
-  [/picpay/i, 'picpay.com', '#11c76f'], [/mercado ?pago/i, 'mercadopago.com.br', '#00b1ea'], [/pagbank|pagseguro/i, 'pagbank.com.br', '#00a868'],
-  [/\bneon\b/i, 'neon.com.br', '#00e5ff'], [/\bnext\b/i, 'next.me', '#00ff5f'], [/original/i, 'original.com.br', '#00a857'],
-  [/sicoob/i, 'sicoob.com.br', '#003641'], [/sicredi/i, 'sicredi.com.br', '#3fa110'], [/banrisul/i, 'banrisul.com.br', '#0068b3'],
-  [/will ?bank/i, 'willbank.com.br', '#ffd500'], [/safra/i, 'safra.com.br', '#00205b'], [/porto ?(bank|seguro)/i, 'portoseguro.com.br', '#00a1e4'],
-  [/\bwise\b/i, 'wise.com', '#9fe870'], [/nomad/i, 'nomadglobal.com', '#ffd400'], [/avenue/i, 'avenue.us', '#1a1a1a'], [/\bpan\b/i, 'bancopan.com.br', '#00aeef'],
-  [/digio/i, 'digio.com.br', '#0d1c3d'], [/\bbs2\b/i, 'bs2.com', '#0bbbef'], [/\bame\b/i, 'amedigital.com', '#ef3b59'],
+  [/nubank|\bnu\b/i, /nubank|nu pagamentos/i, 'nubank.com.br', '#820ad1', 'nu'],
+  [/ita[uú]/i, /ita[uú]/i, 'itau.com.br', '#ec7000', 'itaú'],
+  [/bradesco/i, /bradesco/i, 'bradesco.com.br', '#cc092f', 'B'],
+  [/santander/i, /santander/i, 'santander.com.br', '#ec0000', 'S'],
+  [/banco do brasil|\bbb\b/i, /banco do brasil|\bbco do brasil/i, 'bb.com.br', '#fcfc30', 'BB'],
+  [/caixa|\bcef\b/i, /caixa econ|\bcef\b/i, 'caixa.gov.br', '#005ca9', 'CX'],
+  [/\binter\b/i, /banco inter|\binter (s\.?a|&|co)/i, 'inter.co', '#ff7a00', 'inter'],
+  [/\bc6\b/i, /\bc6 ?(bank|s\.?a)|banco c6/i, 'c6bank.com.br', '#242424', 'C6'],
+  [/btg/i, /btg pactual/i, 'btgpactual.com', '#0d2240', 'BTG'],
+  [/\bxp\b/i, /xp invest/i, 'xpi.com.br', '#000000', 'XP'],
+  [/picpay/i, /picpay/i, 'picpay.com', '#11c76f', 'P'],
+  [/mercado ?pago/i, /mercado ?pago/i, 'mercadopago.com.br', '#00b1ea', 'MP'],
+  [/pagbank|pagseguro/i, /pagbank|pagseguro/i, 'pagbank.com.br', '#00a868', 'PB'],
+  [/\bneon\b/i, /neon pagamentos|banco neon/i, 'neon.com.br', '#00e5ff', 'N'],
+  [/\bnext\b/i, /banco next|\bnext\b.*bradesco/i, 'next.me', '#00ff5f', 'nx'],
+  [/original/i, /banco original/i, 'original.com.br', '#00a857', 'O'],
+  [/sicoob/i, /sicoob/i, 'sicoob.com.br', '#003641', 'S'],
+  [/sicredi/i, /sicredi/i, 'sicredi.com.br', '#3fa110', 'S'],
+  [/banrisul/i, /banrisul/i, '', '#0068b3', 'B'],
+  [/will ?bank/i, /will ?bank/i, 'willbank.com.br', '#ffd500', 'W'],
+  [/safra/i, /banco safra/i, 'safra.com.br', '#00205b', 'S'],
+  [/porto ?(bank|seguro)/i, /porto ?(bank|seguro)/i, 'portoseguro.com.br', '#00a1e4', 'P'],
+  [/\bwise\b/i, /\bwise\b/i, 'wise.com', '#9fe870', 'W'],
+  [/nomad/i, /nomad/i, 'nomadglobal.com', '#ffd400', 'N'],
+  [/avenue/i, /avenue/i, 'avenue.us', '#1a1a1a', 'A'],
+  [/\bpan\b/i, /banco pan\b/i, 'bancopan.com.br', '#00aeef', 'pan'],
+  [/digio/i, /digio/i, 'digio.com.br', '#0d1c3d', 'D'],
+  [/\bbs2\b/i, /banco bs2/i, 'bs2.com', '#0bbbef', 'BS2'],
+  [/\bame\b/i, /ame digital/i, '', '#ef3b59', 'A'],
 ];
 
 const acha = (lista, txt) => { if (!txt) return null; const m = lista.find(([re]) => re.test(txt)); return m ? { dominio: m[1], cor: m[2] } : null; };
 export const marcaLoja = txt => acha(LOJAS, txt);
-export const marcaBanco = txt => acha(BANCOS, txt);
+const banco = m => m ? { dominio: m[2], cor: m[3], sigla: m[4] } : null;
+export const marcaBanco = txt => txt ? banco(BANCOS.find(b => b[0].test(txt))) : null;
+export const bancoNoExtrato = txt => txt ? banco(BANCOS.find(b => b[1].test(txt))) : null;
 
 // ---------------------------------------------------------------- HTML
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const desenho = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${D[k] || D.etiqueta}</svg>`;
-const logoUrl = d => `https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128`;
+// Três fontes de logo, em ordem (a do DuckDuckGo por último, porque às vezes devolve uma seta genérica). Se uma não tiver logo bom (pequeno demais), tenta a próxima.
+const fontes = d => [`https://www.google.com/s2/favicons?domain=${d}&sz=128`, `https://icon.horse/icon/${d}`, `https://icons.duckduckgo.com/ip3/${d}.ico`];
+const LOGO_MIN = 40;
+if (typeof globalThis !== 'undefined') {
+  globalThis.logoOk = img => {
+    if (img.naturalWidth >= LOGO_MIN) return img.parentNode.classList.add('ok');
+    globalThis.logoErro(img);
+  };
+  globalThis.logoErro = img => {
+    const resto = (img.dataset.alt || '').split('|').filter(Boolean);
+    if (resto.length) { img.dataset.alt = resto.slice(1).join('|'); img.src = resto[0]; return; }
+    const sp = img.parentNode; img.remove();
+    if (sp && sp.dataset.sigla) sp.classList.add('sigla');   // nenhuma fonte tem logo: mostra a sigla na cor do banco
+  };
+}
+const claro = hex => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150; };
 
 // O desenho fica por baixo; se o logo carregar, ele cobre o desenho.
 function bolha(chave, grupo, marca, extra = '') {
   const cor = COR[grupo] || COR.fin;
-  const img = marca ? `<img src="${logoUrl(marca.dominio)}" alt="" loading="lazy" referrerpolicy="no-referrer" onload="if(this.naturalWidth>=30)this.parentNode.classList.add('ok');else this.remove()" onerror="this.remove()">` : '';
-  return `<span class="ico${extra}" style="--c:${cor}">${desenho(chave)}${img}</span>`;
+  if (!marca) return `<span class="ico${extra}" style="--c:${cor}">${desenho(chave)}</span>`;
+  if (!marca.dominio && marca.sigla)   // banco sem logo bom em nenhuma fonte: só a sigla
+    return `<span class="ico${extra} sigla" style="--c:${cor};--m:${marca.cor};--mt:${claro(marca.cor) ? '#111' : '#fff'}" data-s="${esc(marca.sigla)}">${desenho(chave)}</span>`;
+  const [src, ...alt] = fontes(encodeURIComponent(marca.dominio));
+  const sig = marca.sigla ? ` data-sigla="${esc(marca.sigla)}" data-s="${esc(marca.sigla)}"` : '';
+  const sigStyle = marca.sigla ? `;--m:${marca.cor};--mt:${claro(marca.cor) ? '#111' : '#fff'}` : '';
+  return `<span class="ico${extra}" style="--c:${cor}${sigStyle}"${sig}>${desenho(chave)}<img src="${src}" data-alt="${alt.join('|')}" alt="" loading="lazy" referrerpolicy="no-referrer" onload="logoOk(this)" onerror="logoErro(this)"></span>`;
 }
 
 const MOVIMENTO = new Set(['Transferência', 'Pagamento de fatura']);
 export function iconeTx(t, conta) {
   const [k, g] = categoria(t.category);
-  // transferência e pagamento de fatura mostram o banco da conta, não a loja
-  const marca = MOVIMENTO.has(t.category) ? marcaBanco(conta && (conta.wallet_name || conta.name)) : marcaLoja(t.description);
+  const contaBanco = () => marcaBanco(conta && `${conta.wallet_name || ''} ${conta.name || ''}`);
+  let marca;
+  if (MOVIMENTO.has(t.category)) marca = bancoNoExtrato(t.description) || contaBanco();   // Pix/transferência: banco de quem recebeu
+  else marca = marcaLoja(t.description) || bancoNoExtrato(t.description)                   // loja; senão banco citado (boleto, empréstimo)
+    || (t.category === 'Tarifas bancárias' || t.category === 'Juros e multas' ? contaBanco() : null);
   return bolha(k, g, marca);
 }
 export function iconeCategoria(nome, pequeno = false) {
