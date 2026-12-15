@@ -147,3 +147,10 @@ a.btn.primary { background: #25d366; color: #fff; font-weight: 600; }
 
 .form-erro { color: var(--neg); font-weight: 600; margin: .6rem 0 0; min-height: 0; } .form-erro:empty { display: none; }
 .wait { opacity: .55; pointer-events: none; }
+
+.filtros { margin-bottom: .7rem; } .filtros input[type=search] { margin-bottom: .5rem; } .filtros .grid2 select { padding: .55rem; font-size: 15px; }
+.filtros button { margin-top: .4rem; }
+.txlist .dia { display: flex; justify-content: space-between; align-items: center; padding: .55rem 0 .25rem; border-top: 1px solid var(--line); font-size: .85rem; color: var(--muted); text-transform: capitalize; }
+.card.txlist > .dia:first-child { border-top: 0; }
+.txlist .dia b { font-size: .9rem; }
+.txlist ul.txlist > .tx:first-child { border-top: 0; }
