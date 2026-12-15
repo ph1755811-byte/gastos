@@ -761,6 +761,15 @@ function quoteExtraForm(q) {
 
 
 // ================================================================ Open Finance (Meu Pluggy)
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// traduz os erros do Pluggy para algo que dá para resolver
+function erroOF(txt) {
+  if (!txt) return '';
+  if (/uuid|ID inv[aá]lido|404|not found/i.test(txt)) return 'O "ID da conexão" está errado. Ele é um código longo, como a1b2c3d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d, que aparece em dashboard.pluggy.ai → sua aplicação → Demo → Itens conectados. Toque em "Alterar chaves" e cole esse código.';
+  if (/401|403|credenciais|unauthorized|clientId|clientSecret/i.test(txt)) return 'O Client ID ou o Client Secret não confere. Copie de novo em dashboard.pluggy.ai → sua aplicação e toque em "Alterar chaves".';
+  if (/expirou|LOGIN_ERROR|AUTHORIZATION/i.test(txt)) return 'A autorização do Nubank expirou. Renove em meu.pluggy.ai e depois toque em Sincronizar.';
+  return '';
+}
 async function carregarOF() {
   const box = $('#ofbox'); if (!box) return;
   const st = await db.pluggyStatus(); S.of = st;
@@ -775,7 +784,9 @@ async function carregarOF() {
   const minhas = myAccounts();
   const contas = st.accounts || [];
   box.innerHTML = `<p class="small">✅ Conectado${st.last_sync_at ? ` · última busca ${new Date(st.last_sync_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : ' · ainda não sincronizado'}</p>
-    ${st.last_status ? `<p class="small muted">${esc(st.last_status)}</p>` : ''}
+    ${st.last_status ? (erroOF(st.last_status) || /^Erro|Conex[aã]o .*:/.test(st.last_status)
+      ? `<div class="card alert"><p class="small"><b>Não foi possível buscar as transações.</b> ${esc(erroOF(st.last_status) || st.last_status)}</p><p class="small muted">Detalhe técnico: ${esc(st.last_status)}</p></div>`
+      : `<p class="small muted">${esc(st.last_status)}</p>`) : ''}
     ${contas.length ? `<h3 class="sub">Contas do banco → contas do app</h3>${contas.map(c => `<label>${esc(c.name || 'Conta')} ${c.number ? `<small>(${esc(String(c.number).slice(-6))})</small>` : ''}
       <select data-ofmap="${esc(c.id)}"><option value="">— não importar —</option>${minhas.filter(a => a.kind === (c.type === 'CREDIT' ? 'cartao' : 'conta')).map(a => `<option value="${a.id}" ${(st.account_map || {})[c.id] === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>`).join('')}` : ''}
     <button class="primary" data-action="of-sync">Sincronizar agora</button>
@@ -796,11 +807,13 @@ function ofForm() {
     <form>
       <label>Client ID<input name="cid" required autocomplete="off" value="${esc(st.client_id || '')}"></label>
       <label>Client Secret<input name="secret" type="password" autocomplete="new-password" ${st.conectado ? 'placeholder="deixe vazio para manter o atual"' : 'required'}></label>
-      <label>ID(s) da conexão (um por linha)<textarea name="items" rows="3" required>${esc((st.item_ids || []).join('\n'))}</textarea></label>
+      <label>ID(s) da conexão (um por linha)<textarea name="items" rows="3" required placeholder="a1b2c3d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d" autocapitalize="off" spellcheck="false">${esc((st.item_ids || []).join('\n'))}</textarea></label>
       <p class="small muted">A chave secreta é guardada criptografada no servidor (Supabase Vault) e nunca volta para o app nem fica no GitHub.</p>
       <button class="primary">Salvar e sincronizar</button></form>`, async fd => {
     const items = fd.items.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
     if (!items.length) throw new Error('Informe o ID da conexão.');
+    const ruins = items.filter(x => !UUID_RE.test(x));
+    if (ruins.length) throw new Error(`"${ruins[0]}" não é um ID da conexão. O ID é um código longo, como a1b2c3d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d: em dashboard.pluggy.ai, abra sua aplicação → Demo → Itens conectados e copie o ID do Nubank.`);
     await db.pluggySave(fd.cid.trim(), fd.secret, items);
     toast('Chaves salvas. Buscando transações…', 4000);
     setTimeout(() => safe(sincronizarOF), 300);
@@ -810,7 +823,8 @@ async function sincronizarOF() {
   toast('Buscando transações no banco…', 8000);
   const r = await db.pluggySync();
   const res = (r.resultados || [])[0] || {};
-  if (res.erro) throw new Error(res.erro);
+  if (res.erro) { await reload(); render(); throw new Error(erroOF(res.erro) || res.erro); }
+  if (res.avisos?.length && !res.contas) { await reload(); render(); throw new Error(erroOF(res.avisos.join(' ')) || res.avisos.join(' ')); }
   toast(`Open Finance: ${res.novos || 0} novo(s), ${res.conciliados || 0} conciliado(s)${res.semVinculo ? ` · ${res.semVinculo} conta(s) sem vínculo` : ''}`, 5000);
   await reload(); render();
 }
