@@ -363,6 +363,37 @@ function ciclosCard() {
   </section>`;
 }
 
+// explica de onde vem cada número do topo da Início
+function kpiModal(qual) {
+  const k = S.kpi; if (!k) return;
+  // n = valor numérico: verde se positivo, vermelho se negativo (gastos sempre vermelho)
+  const linha = (t, v, cls = '', n = null) => `<div class="conta-l ${cls}"><span>${t}</span><b class="${n == null ? '' : n < 0 ? 'neg' : n > 0 ? 'pos' : ''}">${v}</b></div>`;
+  const top = k.cats.slice(0, 4).map(([c, v]) => linha(esc(c), money(v), '', -1)).join('');
+  const html = {
+    gastos: `<h2>Gastos em ${k.nomeMes}</h2>
+      <p class="small">Tudo o que saiu das contas <b>e</b> do cartão com data em ${k.nomeMes}, já pago ou conciliado. Compras no cartão contam na <b>data da compra</b>, não no vencimento da fatura.</p>
+      <div class="conta">${top}${k.cats.length > 4 ? linha(`outras ${k.cats.length - 4} categorias`, money(L.round2(k.totGasto - sum(k.cats.slice(0, 4).map(c => c[1])))), '', -1) : ''}${linha('Total', money(k.totGasto), 'tot', -1)}</div>
+      ${k.agendadoMes ? `<p class="small muted">Ainda faltam <b>${money(k.agendadoMes)}</b> agendados para este mês (fixos e contas a pagar). Eles não estão no total até serem pagos.</p>` : ''}
+      ${k.totAnt ? `<p class="small muted">No mês anterior foram ${money(k.totAnt)}.</p>` : ''}
+      <p class="small muted">Não contam como gasto: transferência entre contas, pagamento de fatura (as compras já contaram) e investimentos.</p>`,
+    entradas: `<h2>Entradas em ${k.nomeMes}</h2>
+      <p class="small">Dinheiro que entrou nas suas <b>contas</b> com data em ${k.nomeMes}: salário, adiantamento, vale-transporte, reembolsos, rendimentos…</p>
+      <div class="conta">${linha('Total', money(k.entradas), 'tot', k.entradas)}</div>
+      <p class="small muted">Não contam: transferência entre as suas próprias contas e valores ainda só previstos (o salário do dia 30, por exemplo, entra quando cair no banco).</p>`,
+    resultado: `<h2>Sobra de ${k.nomeMes}</h2>
+      <p class="small">Quanto sobrou (ou faltou) no mês: o que entrou menos o que foi gasto.</p>
+      <div class="conta">${linha('Entradas', money(k.entradas), '', k.entradas)}${linha('− Gastos', money(-k.totGasto), '', -1)}${linha('= Sobra', money(L.round2(k.entradas - k.totGasto)), 'tot', k.entradas - k.totGasto)}</div>
+      <p class="small muted">Negativo quer dizer que o mês gastou mais do que entrou até agora — normal no começo do mês, antes do salário.</p>`,
+    previsto: `<h2>Saldo no fim do mês</h2>
+      <p class="small">Quanto deve sobrar nas contas no último dia do mês, se tudo o que está agendado acontecer.</p>
+      <div class="conta">${linha(`Saldo hoje (${k.nContas} conta${k.nContas > 1 ? 's' : ''})`, money(k.saldo), '', k.saldo)}${linha('+ a receber até o fim do mês', money(k.receber), '', k.receber)}${linha('− contas a pagar e fixos', money(-k.pagar), '', -k.pagar)}${linha('− faturas do cartão a vencer', money(-k.faturas), '', -k.faturas)}${linha('= Saldo no fim do mês', money(k.previsto), 'tot', k.previsto)}</div>
+      <p class="small muted">Os valores a receber e a pagar vêm da Agenda (fixos, contas a pagar e recebimentos). Inclui o que já venceu e ainda não foi baixado.</p>`,
+    saldo: `<h2>Saldo em conta hoje</h2><p class="small">Soma do saldo atual das suas contas (sem cartão de crédito). Com o Open Finance, é o saldo que o banco informou.</p>
+      <div class="conta">${linha('Total', money(k.saldo), 'tot', k.saldo)}</div>`,
+  }[qual];
+  openModal(html + (qual === 'gastos' || qual === 'entradas' ? `<button class="primary block" data-action="kpi-extrato" data-v="${qual}">Ver os lançamentos</button>` : ''));
+}
+
 function viewInicio() {
   const accs = scopeAccounts(), contas = accs.filter(a => a.kind === 'conta'), cards = accs.filter(a => a.kind === 'cartao');
   const today = L.todayISO(), mk = L.monthKey(today);
@@ -392,6 +423,11 @@ function viewInicio() {
   const nomeMes = L.monthLabel(sel).split(' ')[0];
   const alerts = atual ? currentAlerts() : [];
   const nDup = fixosDup().length;
+  const prevMes = S.transactions.filter(t => t.status === 'previsto' && contaIds.has(t.account_id) && L.monthKey(t.date) <= mk);
+  S.kpi = { nomeMes, sel, atual, totGasto, totAnt, agendadoMes, entradas, saldo, previsto, cats,
+    receber: L.round2(sum(prevMes.filter(t => t.amount > 0).map(t => t.amount))), pagar: L.round2(-sum(prevMes.filter(t => t.amount < 0).map(t => t.amount))),
+    faturas: L.round2(sum(fatMes.map(i => i.remaining))), nContas: contas.length };
+  const info = '<i class="kpi-i" aria-hidden="true">i</i>';
 
   if (!S.accounts.length) return `<section class="card"><h2>Vamos começar</h2>
     <p>Cadastre a conta e o cartão Nubank de cada um em <b>Mais → Contas e cartões</b>.</p>
@@ -407,11 +443,11 @@ function viewInicio() {
   ${alerts.length ? `<section class="card alert"><h3>Alertas de gastos</h3><ul>${alerts.slice(0, 4).map(a => `<li class="${a.nivel}">${esc(mascara(a.texto))}</li>`).join('')}</ul>
     ${'Notification' in window && Notification.permission === 'default' ? '<button class="ghost small" data-action="notif">Avisar por notificação</button>' : ''}</section>` : ''}
   <section class="grid2">
-    <div class="card kpi"><small>Gastos em ${nomeMes}</small><b class="neg">${money(totGasto)}</b>${agendadoMes ? `<small>+ ${money(agendadoMes)} agendados</small>` : totAnt ? `<small>${totGasto > totAnt ? '▲' : '▼'} ${money(Math.abs(totGasto - totAnt))} vs mês anterior</small>` : ''}</div>
-    <div class="card kpi"><small>Entradas em ${nomeMes}</small><b class="pos">${money(entradas)}</b></div>
-    <div class="card kpi"><small>Resultado de ${nomeMes}</small><b class="${entradas - totGasto < 0 ? 'neg' : 'pos'}">${money(L.round2(entradas - totGasto))}</b><small>entradas − gastos</small></div>
-    ${atual ? `<div class="card kpi"><small>Previsto fim do mês</small><b class="${previsto < 0 ? 'neg' : ''}">${money(previsto)}</b><small>saldo hoje ${money(saldo)}</small></div>`
-      : `<div class="card kpi"><small>Saldo em conta hoje</small><b class="${saldo < 0 ? 'neg' : ''}">${money(saldo)}</b></div>`}
+    <div class="card kpi" data-action="kpi" data-v="gastos"><small>Gastos em ${nomeMes}${info}</small><b class="neg">${money(totGasto)}</b>${agendadoMes ? `<small>+ ${money(agendadoMes)} agendados</small>` : totAnt ? `<small>${totGasto > totAnt ? '▲' : '▼'} ${money(Math.abs(totGasto - totAnt))} vs mês anterior</small>` : ''}</div>
+    <div class="card kpi" data-action="kpi" data-v="entradas"><small>Entradas em ${nomeMes}${info}</small><b class="pos">${money(entradas)}</b><small>nas contas</small></div>
+    <div class="card kpi" data-action="kpi" data-v="resultado"><small>Sobra de ${nomeMes}${info}</small><b class="${entradas - totGasto < 0 ? 'neg' : 'pos'}">${money(L.round2(entradas - totGasto))}</b><small>entradas − gastos</small></div>
+    ${atual ? `<div class="card kpi" data-action="kpi" data-v="previsto"><small>Saldo no fim do mês${info}</small><b class="${previsto < 0 ? 'neg' : 'pos'}">${money(previsto)}</b><small>hoje <span class="${saldo < 0 ? 'neg' : 'pos'}">${money(saldo)}</span></small></div>`
+      : `<div class="card kpi" data-action="kpi" data-v="saldo"><small>Saldo em conta hoje${info}</small><b class="${saldo < 0 ? 'neg' : 'pos'}">${money(saldo)}</b></div>`}
   </section>
   <section class="card" data-dobra="categorias"><div class="row"><h3>Gastos de ${nomeMes} por categoria</h3>
     <div class="mes-mini"><button data-action="inicio-mes" data-v="-1" data-fica="1" aria-label="Mês anterior">‹</button><button data-action="inicio-mes" data-v="1" data-fica="1" aria-label="Próximo mês" ${atual ? 'disabled' : ''}>›</button></div></div>
@@ -419,7 +455,7 @@ function viewInicio() {
     ${cats.map(([c, v]) => { const a = antCat[c] || 0; return `<div class="bar" data-action="cat-mes" data-v="${esc(c)}"><span class="lead">${iconeCategoria(c === 'Sem categoria' ? '' : c, true)}<span>${esc(c)}</span></span><i style="width:${Math.max(3, v / maxCat * 100)}%"></i><b>${money(v)} <small class="${a ? (v > a ? 'neg' : 'pos') : 'muted'}">${a ? (v > a ? '▲' : '▼') : 'novo'}</small></b></div>`; }).join('') || `<p class="muted">Sem gastos em ${nomeMes}.</p>`}</section>
   ${metasCard(sel)}
   ${pend ? `<button class="card banner" data-action="tab" data-v="conciliar">${pend} lançamento${pend > 1 ? 's' : ''} para conciliar →</button>` : ''}
-  <section class="card"><h3>Contas</h3><ul class="list">${contas.map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span></span><b class="${balance(a) < 0 ? 'neg' : ''}">${money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma conta</li>'}</ul></section>
+  <section class="card"><h3>Contas</h3><ul class="list">${contas.map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span></span><b class="${balance(a) < 0 ? 'neg' : 'pos'}">${money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma conta</li>'}</ul></section>
   <section class="card"><h3>Faturas</h3><ul class="list">${cards.map(c => { const i = invoices(c).find(x => x.status === 'aberta') || invoices(c).at(-1); return `<li data-action="agenda" data-v="cartoes"><span class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}<br><small>aberta · vence ${L.fmtDate(i.dueDate)}</small></span></span><b>${money(i.total)}</b></li>`; }).join('') || '<li class="muted">Nenhum cartão</li>'}</ul></section>
   ${obrasResumo()}
   ${atual ? ciclosCard() : ''}
@@ -898,14 +934,19 @@ async function carregarOF() {
   }
   const minhas = myAccounts();
   const contas = st.accounts || [];
-  box.innerHTML = `<p class="small">✅ Conectado${st.last_sync_at ? ` · última busca ${new Date(st.last_sync_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : ' · ainda não sincronizado'}</p>
-    ${st.last_status ? (erroOF(st.last_status) || /^Erro|Conex[aã]o .*:/.test(st.last_status)
+  const quando = st.last_sync_at ? `última busca ${new Date(st.last_sync_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : 'ainda não sincronizado';
+  const erro = st.last_status && (erroOF(st.last_status) || /^Erro|Conex[aã]o .*:/.test(st.last_status));
+  const resumo = (st.last_status || '').replace(/\s*—\s*escolha em Mais → Open Finance/, ' — escolha abaixo');
+  box.innerHTML = `<div class="of-status"><span class="of-dot ${erro ? 'erro' : ''}"></span><div><b>${erro ? 'Conectado, com erro na última busca' : 'Conectado'}</b><small>${quando}</small></div></div>
+    ${st.last_status ? (erro
       ? `<div class="card alert"><p class="small"><b>Não foi possível buscar as transações.</b> ${esc(erroOF(st.last_status) || st.last_status)}</p><p class="small muted">Detalhe técnico: ${esc(st.last_status)}</p></div>`
-      : `<p class="small muted">${esc(st.last_status)}</p>`) : ''}
-    ${contas.length ? `<h3 class="sub">Contas do banco → contas do app</h3>${contas.map(c => `<label>${esc(c.name || 'Conta')} ${c.number ? `<small>(${esc(String(c.number).slice(-6))})</small>` : ''}
-      <select data-ofmap="${esc(c.id)}"><option value="">— não importar —</option>${minhas.filter(a => a.kind === (c.type === 'CREDIT' ? 'cartao' : 'conta')).map(a => `<option value="${a.id}" ${(st.account_map || {})[c.id] === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>`).join('')}` : ''}
-    <button class="primary" data-action="of-sync">Sincronizar agora</button>
-    <div class="grid2 btns"><button data-action="of-config">Alterar chaves</button><button class="danger" data-action="of-del">Desconectar</button></div>`;
+      : `<p class="small muted of-resumo">${esc(resumo)}</p>`) : ''}
+    ${contas.length ? `<h3 class="sub">Contas do banco → contas do app</h3><div class="of-contas">${contas.map(c => {
+      const cartao = c.type === 'CREDIT';
+      return `<div class="of-conta"><div class="lead">${iconeConta({ name: 'Nubank ' + (c.name || ''), kind: cartao ? 'cartao' : 'conta' }, true)}<div><b>${esc(c.name || 'Conta')}</b><small>${cartao ? 'Cartão de crédito' : 'Conta'}${c.number ? ` · final ${esc(String(c.number).slice(-4))}` : ''}</small></div></div>
+      <select data-ofmap="${esc(c.id)}" aria-label="Conta do app para ${esc(c.name || 'esta conta')}"><option value="">— não importar —</option>${minhas.filter(a => a.kind === (cartao ? 'cartao' : 'conta')).map(a => `<option value="${a.id}" ${(st.account_map || {})[c.id] === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>`; }).join('')}</div>` : ''}
+    <button class="primary block" data-action="of-sync">Sincronizar agora</button>
+    <div class="grid2 of-btns"><button data-action="of-config">Alterar chaves</button><button class="danger" data-action="of-del">Desconectar</button></div>`;
   box.querySelectorAll('[data-ofmap]').forEach(sel => sel.addEventListener('change', () => safe(async () => {
     const map = {}; box.querySelectorAll('[data-ofmap]').forEach(x => { if (x.value) map[x.dataset.ofmap] = x.value; });
     await db.pluggySetMap(map); toast('Vínculo salvo');
@@ -1543,6 +1584,8 @@ function onClick(e) {
       toast(`${lista.length} categoria${lista.length > 1 ? 's' : ''} juntada${lista.length > 1 ? 's' : ''}`); await reload(); categoriasModal();
     }); break;
     case 'inicio-mes': { const hoje = L.monthKey(L.todayISO()); S.inicioMes = +v === 0 ? hoje : L.addMonthKey(S.inicioMes || hoje, +v); if (S.inicioMes > hoje) S.inicioMes = hoje; render(); const c = el.dataset.fica && $('[data-dobra="categorias"]'); c ? scrollTo(0, c.getBoundingClientRect().top + scrollY - ($('header')?.offsetHeight || 60) - 8) : scrollTo(0, 0); break; }
+    case 'kpi': kpiModal(v); break;
+    case 'kpi-extrato': closeModal(); S.view = 'lancamentos'; S.month = S.inicioMes || L.monthKey(L.todayISO()); S.busca = ''; S.fAcc = ''; S.fCat = ''; render(); scrollTo(0, 0); break;
     case 'cat-mes': S.view = 'lancamentos'; S.month = S.inicioMes || L.monthKey(L.todayISO()); S.busca = ''; S.fAcc = ''; S.fCat = v === 'Sem categoria' ? '__sem' : v; render(); scrollTo(0, 0); break;
     case 'olho': S.ocultar = !S.ocultar; localStorage.setItem('ocultar-valores', S.ocultar ? '1' : ''); el.innerHTML = svg(OLHO[S.ocultar ? 1 : 0]); render(); break;
     case 'dobra': { const sec = el.closest('section'); const f = !sec.classList.contains('fechada'); sec.classList.toggle('fechada', f); f ? DOBRAS.add(v) : DOBRAS.delete(v); localStorage.setItem('inicio-fechados', JSON.stringify([...DOBRAS])); break; }

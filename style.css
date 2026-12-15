@@ -334,3 +334,28 @@ input[type=month]::-webkit-calendar-picker-indicator { filter: invert(.7); opaci
 .mes-mini { display: flex; gap: .3rem; flex: none; }
 .mes-mini button { width: 2rem; height: 2rem; padding: 0; border-radius: .55rem; background: var(--card-2); color: var(--ink); border: 1px solid var(--line-2); font-size: 1.1rem; line-height: 1; }
 .mes-mini button:disabled { opacity: .35; }
+/* textos compridos sem espaço (ex.: "NuPay|KEETABRCOMERCIO…") quebram a linha em vez de alargar a tela */
+strong, .tx-main, .list li > span, .lead, .concil small { overflow-wrap: anywhere; }
+html, body { overflow-x: clip; }
+/* Open Finance (Mais) */
+.of-status { display: flex; align-items: flex-start; gap: .65rem; margin-bottom: .5rem; }
+.of-status small { display: block; color: var(--muted); font-size: .78rem; }
+.of-dot { margin: .42rem 0 0 4px; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--pos); box-shadow: 0 0 0 4px rgba(63, 207, 142, .15); }
+.of-dot.erro { background: var(--warn); box-shadow: 0 0 0 4px rgba(242, 180, 90, .15); }
+.of-resumo { margin: 0 0 .2rem; }
+.of-contas { display: grid; gap: .6rem; }
+.of-conta { background: var(--card-2); border: 1px solid var(--line); border-radius: 12px; padding: .7rem; display: grid; gap: .55rem; }
+.of-conta .lead small { display: block; color: var(--muted); font-size: .78rem; }
+.of-conta select { background-color: var(--card); }
+#ofbox > .primary.block { margin-top: .9rem; }
+.of-btns { margin-top: .6rem; } .of-btns button { margin: 0; min-height: 44px; }
+/* indicadores da Início: tocáveis, com a conta explicada */
+.kpi[data-action] { cursor: pointer; }
+.kpi-i { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-left: .3rem; border: 1px solid var(--line-2); border-radius: 50%; font-size: .6rem; font-style: normal; font-weight: 700; color: var(--faint); vertical-align: 1px; }
+.conta { background: var(--card-2); border-radius: 12px; padding: .3rem .85rem; margin: .7rem 0; }
+.conta-l { display: flex; justify-content: space-between; gap: .8rem; padding: .5rem 0; font-size: .9rem; border-bottom: 1px solid var(--line); }
+.conta-l:last-child { border-bottom: 0; }
+.conta-l span { color: var(--muted); min-width: 0; }
+.conta-l b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.conta-l.tot span { color: var(--ink); font-weight: 600; }
+.conta-l.tot { border-top: 1px solid var(--line-2); }
