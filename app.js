@@ -203,7 +203,7 @@ function invoices(card, extra = []) {
   return [...map.values()].map(i => {
     i.total = L.round2(i.total); i.paid = L.round2(i.paid);
     // faturas que venceram antes do cartão ser cadastrado no app já foram pagas fora dele
-    if (card.created_at && i.dueDate < card.created_at.slice(0, 10) && i.paid < i.total) i.paid = i.total;
+    if (card.created_at && i.dueDate < L.todayISO(new Date(card.created_at)) && i.paid < i.total) i.paid = i.total;
     i.remaining = L.round2(i.total - i.paid);
     i.status = today < i.closeDate ? 'aberta' : i.remaining <= 0.01 ? 'paga' : today > i.dueDate ? 'vencida' : 'fechada';
     i.items.sort((a, b) => b.date.localeCompare(a.date));
@@ -311,7 +311,7 @@ function viewInicio() {
   const saldo = sum(contas.map(balance));
   const prevRest = sum(S.transactions.filter(t => t.status === 'previsto' && contaIds.has(t.account_id) && L.monthKey(t.date) <= mk).map(t => t.amount));
   const allInv = cards.flatMap(c => invoices(c).map(i => ({ ...i, card: c })));
-  const fatMes = allInv.filter(i => L.monthKey(i.dueDate) === mk && i.remaining > 0.01);
+  const fatMes = allInv.filter(i => L.monthKey(i.dueDate) <= mk && i.remaining > 0.01);  // do mês e as que já venceram
   const previsto = L.round2(saldo + prevRest - sum(fatMes.map(i => i.remaining)));
   const tx = scopeTx(), pend = tx.filter(t => t.status === 'a_conciliar').length;
 
@@ -568,7 +568,8 @@ function payableForm(tipo = 'pagar') {
     const base = { account_id: fd.acc, date: fd.date, description: fd.desc.trim(), merchant_key: L.merchantKey(fd.desc), amount: tipo === 'pagar' ? -v : v,
       category: fd.cat.trim() || null, status: 'previsto', source: 'agenda', project_id: fd.proj || null };
     const n = parseInt(fd.parc || '1', 10);
-    await db.insert('transactions', n > 1 ? L.splitInstallments(base, n).map(r => ({ ...r, status: 'previsto' })) : base);
+    const cAcc = accById(fd.acc);
+    await db.insert('transactions', n > 1 ? L.splitInstallments(base, n, cAcc?.kind === 'cartao' ? cAcc.closing_day : null).map(r => ({ ...r, status: 'previsto' })) : base);
     toast(n > 1 ? `${n} parcelas agendadas` : 'Agendado');
   });
 }
@@ -925,7 +926,7 @@ function txForm(t = {}) {
       await db.update('transactions', t.id, base); return;
     }
     const n = parseInt(fd.parc || '1', 10), a = accById(fd.acc);
-    if (n > 1 && a.kind === 'cartao') { await db.insert('transactions', L.splitInstallments({ ...base, source: 'manual' }, n)); return; }
+    if (n > 1 && a.kind === 'cartao') { await db.insert('transactions', L.splitInstallments({ ...base, source: 'manual' }, n, a.closing_day)); return; }
     const prev = L.findMatch(base, S.transactions.filter(x => x.status === 'previsto'), fd.acc);
     if (prev && await ask(`Isso é o "${prev.description}" previsto para ${L.fmtDate(prev.date)}? (OK = sim, confirmar o fixo)`)) {
       await db.update('transactions', prev.id, { ...base, description: prev.description, project_id: base.project_id || prev.project_id || null, category: category || prev.category, status: (category || prev.category) ? 'conciliado' : 'a_conciliar' });

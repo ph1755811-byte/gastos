@@ -203,7 +203,7 @@ $$;
 
 -- valor no formato brasileiro: 1.234,56
 create or replace function brl(v numeric) returns text language sql immutable as $$
-  select translate(to_char(v, 'FM999,999,990.00'), ',.', '.,')
+  select translate(to_char(v, 'FM999,999,999,990.00'), ',.', '.,')
 $$;
 
 -- ---------------------------------------------------------------------
@@ -219,8 +219,8 @@ begin
   if t.amount >= 0 then return null; end if;
   hoje := t.date; dia := extract(day from hoje);
 
-  -- compra muito acima do normal para a categoria
-  if t.category is not null then
+  -- compra muito acima do normal para a categoria (transferências, faturas e investimentos não são gasto)
+  if t.category is not null and t.category not in ('Transferência', 'Pagamento de fatura', 'Investimentos') then
     select avg(-amount), count(*) into media_compra, n from transactions
       where household_id = p_household and category = t.category and amount < 0 and status <> 'previsto' and (installment is null or installment like '1/%') and project_id is null
         and id <> t.id and date between hoje - 120 and hoje - 1;
@@ -235,6 +235,7 @@ begin
         and date_trunc('month', date) = date_trunc('month', hoje) and extract(day from date) <= dia;
     select count(distinct date_trunc('month', date)) into meses from transactions
       where household_id = p_household and amount < 0 and status <> 'previsto' and (installment is null or installment like '1/%') and project_id is null
+        and coalesce(category, '') not in ('Transferência', 'Pagamento de fatura', 'Investimentos')
         and date >= date_trunc('month', hoje) - interval '3 months' and date < date_trunc('month', hoje);
     if meses > 0 then
       select coalesce(sum(-amount), 0) / meses into media from transactions
@@ -252,7 +253,8 @@ begin
   select coalesce(sum(-amount), 0) into gasto_hoje from transactions
     where household_id = p_household and amount < 0 and status <> 'previsto' and (installment is null or installment like '1/%') and project_id is null and date = hoje
       and coalesce(category, '') not in ('Transferência', 'Pagamento de fatura', 'Investimentos');
-  select coalesce(sum(-amount), 0) / 60, count(*) into media_dia, n60 from transactions
+  -- média por dia do histórico que existe (até 60 dias)
+  select coalesce(sum(-amount), 0) / greatest(1, least(60, hoje - min(date))), count(*) into media_dia, n60 from transactions
     where household_id = p_household and amount < 0 and status <> 'previsto' and (installment is null or installment like '1/%') and project_id is null and date between hoje - 60 and hoje - 1
       and coalesce(category, '') not in ('Transferência', 'Pagamento de fatura', 'Investimentos');
   if n60 >= 10 and gasto_hoje > media_dia * 2.5 and gasto_hoje >= 150 then
@@ -324,7 +326,7 @@ begin
     'ok', true, 'conta', acc.name, 'valor', amt,
     'categoria', coalesce(cat, 'a conciliar'),
     'alerta', alerta,
-    'mensagem', coalesce('⚠️ ' || alerta, format('Lançado: R$ %s em %s (%s)', brl(-amt), acc.name, coalesce(cat, 'a conciliar'))));
+    'mensagem', coalesce('⚠️ ' || alerta, format('Lançado: R$ %s em %s (%s)', brl(abs(amt)), acc.name, coalesce(cat, 'a conciliar'))));
 end $$;
 revoke execute on function ingest_purchase(text, text, text, text, text, date) from public;
 grant execute on function ingest_purchase(text, text, text, text, text, date) to anon, authenticated;
@@ -399,7 +401,7 @@ begin
              and closing_day is not null and due_day is not null loop
     foreach alvo in array array[hoje, hoje + 1] loop
       if alvo <> dia_no_mes(alvo, c.due_day) then continue; end if;
-      if alvo < c.created_at::date then continue; end if;
+      if alvo < (c.created_at at time zone 'America/Sao_Paulo')::date then continue; end if;
       fech := dia_no_mes((date_trunc('month', alvo) - case when c.due_day <= c.closing_day then interval '1 month' else interval '0 month' end)::date, c.closing_day);
       fech_ant := dia_no_mes((date_trunc('month', fech) - interval '1 month')::date, c.closing_day);
       chave := to_char(alvo, 'YYYY-MM');
@@ -409,6 +411,14 @@ begin
       select coalesce(sum(amount), 0) into pago from transactions
        where account_id = c.id and amount > 0
          and (invoice_ref = chave or (invoice_ref is null and category = 'Pagamento de fatura' and date >= fech and date <= alvo));
+      -- pagamento que apareceu só no extrato da conta do dono (sem o crédito no cartão)
+      select pago + coalesce(sum(-x.amount), 0) into pago from transactions x join accounts ca on ca.id = x.account_id
+       where ca.kind = 'conta' and ca.owner_id = c.owner_id and x.amount < 0 and x.status <> 'previsto'
+         and x.category = 'Pagamento de fatura' and x.invoice_ref is null and x.date >= fech and x.date <= alvo
+         and ((select count(*) from accounts k where k.owner_id = c.owner_id and k.kind = 'cartao' and not k.archived) = 1
+              or translate(lower(x.description), 'áàâãéêíóôõúç', 'aaaaeeiooouc') like '%' || translate(lower(c.name), 'áàâãéêíóôõúç', 'aaaaeeiooouc') || '%')
+         and not exists (select 1 from transactions y where y.account_id = c.id and y.amount > 0
+                           and abs(y.amount + x.amount) < 0.01 and abs(y.date - x.date) <= 3);
       if total - pago > 0.01 then
         linhas := linhas || format('%s Fatura %s: R$ %s', case when alvo = hoje then '📌 Hoje' else '🗓️ Amanhã' end, c.name, brl(total - pago));
       end if;

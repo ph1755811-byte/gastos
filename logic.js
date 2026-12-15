@@ -11,7 +11,14 @@ export const NAO_GASTO = new Set(['Transferência', 'Pagamento de fatura', 'Inve
 
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 export const fmtBRL = v => BRL.format(Number(v) || 0);
-export const round2 = v => Math.round((Number(v) || 0) * 100) / 100;
+// arredonda centavos sem o erro do ponto flutuante (1.005 -> 1.01)
+export const round2 = v => { const n = Number(v) || 0; return (n < 0 ? -1 : 1) * Math.round(Number((Math.abs(n) * 100).toPrecision(12))) / 100 || 0; };
+/** Divide um total em n partes exatas em centavos: os centavos que sobram vão um a um nas primeiras. */
+export function splitCents(total, n) {
+  const c = Math.round(Math.abs(Number(total) || 0) * 100), sg = Number(total) < 0 ? -1 : 1;
+  const q = Math.floor(c / n), r = c - q * n;
+  return Array.from({ length: n }, (_, i) => sg * (q + (i < r ? 1 : 0)) / 100 + 0);
+}
 
 /** Aceita "R$ 1.234,56", "-45,90", "45.9", "1.234", 12.5 … */
 export function parseMoney(s) {
@@ -177,7 +184,7 @@ export function planImport(rows, txs, accountId, rules) {
   return rows.map(row => {
     if (ext.has(row.external_id)) return { type: 'dup', row };
     const key = merchantKey(row.description);
-    const cat = ruleMap.get(key) || (/pagamento (de )?fatura|pagamento recebido/i.test(row.description) ? 'Pagamento de fatura' : null);
+    const cat = ruleMap.get(key) || (/pagamento (d[aeo] )?fatura|pagamento recebido/i.test(row.description) ? 'Pagamento de fatura' : null);
     const tx = findMatch(row, txs.filter(t => !used.has(t.id)), accountId);
     if (tx) { used.add(tx.id); return { type: 'match', row, tx, key, cat }; }
     return { type: 'new', row, key, cat };
@@ -195,15 +202,27 @@ export function recurringToCreate(recs, txs, mk) {
   }));
 }
 
-export function splitInstallments(base, n) {
-  const per = round2(base.amount / n);
-  return Array.from({ length: n }, (_, i) => ({
+/**
+ * Parcelas mensais. Com o dia de fechamento do cartão, a data de cada parcela é ajustada para não
+ * pular de fatura em meses curtos (ex.: compra dia 29, fechamento dia 30, fevereiro com 28 dias).
+ */
+export function splitInstallments(base, n, closing = null) {
+  const valores = splitCents(base.amount, n);
+  const { d: dia } = parseISO(base.date);
+  return Array.from({ length: n }, (_, i) => {
+    let date = addMonths(base.date, i);
+    if (closing && dia < closing) {
+      const { y, m, d } = parseISO(date), fech = Math.min(closing, daysInMonth(y, m));
+      if (d >= fech) date = toISO(y, m, Math.max(1, fech - 1));
+    }
+    return {
     ...base,
-    date: addMonths(base.date, i),
-    amount: i === n - 1 ? round2(base.amount - per * (n - 1)) : per,
+    date,
+    amount: valores[i],
     description: `${base.description} (${i + 1}/${n})`,
     installment: `${i + 1}/${n}`,
-  }));
+    };
+  });
 }
 
 // ---------- alertas de pico de gastos ----------
@@ -259,7 +278,9 @@ export function spendingAlerts(txs, today, opts = {}) {
   const hoje = g.filter(t => t.date === today).reduce((a, t) => a - t.amount, 0);
   const prev = g.filter(t => { const dd = diffDays(today, t.date); return dd >= 1 && dd <= 60; });
   if (prev.length >= 10) {
-    const mediaDia = prev.reduce((a, t) => a - t.amount, 0) / 60;
+    // média por dia do histórico que existe (até 60 dias), e não sempre dividido por 60
+    const dias = Math.min(60, Math.max(...prev.map(t => diffDays(today, t.date))));
+    const mediaDia = prev.reduce((a, t) => a - t.amount, 0) / dias;
     if (hoje > mediaDia * 2.5 && hoje >= minimo * 1.5) {
       alerts.push({ tipo: 'dia', nivel: 'medio', valor: round2(hoje), media: round2(mediaDia),
         texto: `Hoje já foram ${fmtBRL(hoje)} em gastos — o normal é ${fmtBRL(mediaDia)} por dia.` });
@@ -348,12 +369,12 @@ export function quoteSchedule(q, pago = 0, hoje = todayISO(), { pagas = 0, repro
       return rows;
     }
     const abertas = N - pagas;                            // parcelas que ainda faltam
-    let inicio = q.first_due ? addMonths(q.first_due, pagas) : (entrada > 0 ? addMonths(dataEntrada, 1) : hoje);
+    let inicio = q.first_due ? addMonths(q.first_due, pagas) : (entrada > 0 ? addMonths(ajusta(dataEntrada), 1) : hoje);
     if (reprogramar && inicio < hoje) inicio = hoje;      // atrasadas: recomeça hoje e segue mês a mês
-    const per = round2(resto / abertas);
+    const valores = splitCents(resto, abertas);
     for (let i = 0; i < abertas; i++) {
       const k = pagas + i + 1;
-      const amount = i === abertas - 1 ? round2(resto - per * (abertas - 1)) : per;
+      const amount = valores[i];
       rows.push({ ...base, date: addMonths(inicio, i), amount: -amount,
         description: N > 1 ? `${nome} (${k}/${N})` : nome, installment: N > 1 ? `${k}/${N}` : null });
     }

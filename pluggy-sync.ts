@@ -32,7 +32,7 @@ export function hojeBR() {
 export function dataBR(iso) {
   if (!iso) return null;
   const d = new Date(iso);
-  if (d.getUTCHours() === 0 && d.getUTCMinutes() === 0) return String(iso).slice(0, 10);
+  if (d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0) return String(iso).slice(0, 10);
   const t = new Date(d.getTime() - 3 * 3600e3);
   return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
 }
@@ -55,7 +55,7 @@ const CATEGORIAS_PLUGGY = [
   [/taxi|ride|uber|public transport|transporte/i, 'Transporte'],
   [/streaming|subscription|assinatura/i, 'Assinaturas'],
   [/salary|salario|salário|payroll/i, 'Salário'],
-  [/credit card payment|pagamento de fatura/i, 'Pagamento de fatura'],
+  [/credit card payment|pagamento (d[aeo] )?fatura/i, 'Pagamento de fatura'],
   [/health|hospital|clinic|dentist|saude|saúde/i, 'Saúde'],
   [/education|school|course|educa/i, 'Educação'],
   [/electricity|water|internet|telecom|utilities|energia/i, 'Contas da casa'],
@@ -65,7 +65,7 @@ const CATEGORIAS_PLUGGY = [
 export function categorizar(desc, pluggyCat, opType, rules) {
   const k = merchantKey(desc);
   if (rules.has(k)) return rules.get(k);
-  if (opType === 'PAGAMENTO_FATURA' || /pagamento (de )?fatura|pagamento recebido/i.test(desc || '')) return 'Pagamento de fatura';
+  if (opType === 'PAGAMENTO_FATURA' || /pagamento (d[aeo] )?fatura|pagamento recebido/i.test(desc || '')) return 'Pagamento de fatura';
   for (const [re, cat] of CATEGORIAS_PLUGGY) if (pluggyCat && re.test(pluggyCat)) return cat;
   return null;
 }
