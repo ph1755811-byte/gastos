@@ -2,7 +2,7 @@ import { createDB, isDemo } from './db.js';
 import * as L from './logic.js';
 import { seedDemo } from './demo.js';
 
-const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], quote: null, orcObra: 'todas' };
+const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], quote: null, orcObra: 'todas' };
 let db;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -248,9 +248,15 @@ function render() {
   if (S.view === 'inicio') notifyAlerts();
   if (S.view === 'mais') safe(carregarOF);
   if (S.view === 'lancamentos') ligarExtrato();
+  ligarAssistente();
 }
 
-function currentAlerts() { return L.spendingAlerts(scopeTx(), L.todayISO()); }
+function currentAlerts() {
+  const hoje = L.todayISO();
+  return [...L.budgetAlerts(metasDoMes(hoje)), ...L.spendingAlerts(scopeTx(), hoje)];
+}
+// metas são da casa: contam os gastos de todos (menos os privados que você não vê)
+const metasDoMes = (hoje = L.todayISO()) => L.budgetProgress(S.budgets || [], S.transactions, L.monthKey(hoje), hoje);
 
 function notifyAlerts() {
   // notificação do navegador (quando o app está aberto/instalado e a pessoa permitiu)
@@ -338,9 +344,11 @@ function viewInicio() {
     ${isDemo ? '<button class="ghost" data-action="demo-seed">Ver com dados de exemplo</button>' : ''}</section>`;
 
   return `
-  ${alerts.length ? `<section class="card alert"><h3>⚠️ Picos de gastos</h3><ul>${alerts.slice(0, 4).map(a => `<li class="${a.nivel}">${esc(a.texto)}</li>`).join('')}</ul>
+  ${assistenteBox()}
+  ${alerts.length ? `<section class="card alert"><h3>⚠️ Alertas de gastos</h3><ul>${alerts.slice(0, 4).map(a => `<li class="${a.nivel}">${esc(a.texto)}</li>`).join('')}</ul>
     ${'Notification' in window && Notification.permission === 'default' ? '<button class="ghost small" data-action="notif">Avisar por notificação</button>' : ''}</section>` : ''}
   ${ciclosCard()}
+  ${metasCard()}
   <section class="grid2">
     <div class="card kpi"><small>Saldo em conta</small><b class="${saldo < 0 ? 'neg' : ''}">${money(saldo)}</b></div>
     <div class="card kpi"><small>Previsto fim do mês</small><b class="${previsto < 0 ? 'neg' : ''}">${money(previsto)}</b></div>
@@ -394,7 +402,7 @@ function viewLancamentos() {
   const usadas = [...new Set(scopeTx().map(t => t.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const contas = scopeAccounts();
   const filtros = S.busca || S.fCat || S.fAcc;
-  return `${S.busca ? '' : monthNav()}${chips}
+  return `${assistenteBox()}${S.busca ? '' : monthNav()}${chips}
   <div class="filtros">
     <input type="search" id="busca" placeholder="🔎 Buscar (ex.: pedreiro, ifood, 45,90)" value="${esc(S.busca || '')}" autocomplete="off" enterkeyhint="search">
     <div class="grid2">
@@ -911,7 +919,7 @@ function txForm(t = {}) {
   const accs = novo ? S.accounts.filter(a => !a.archived && podeMexer(a)) : S.accounts.filter(a => !a.archived || a.id === t.account_id);
   if (novo && exigeContaPropria()) return;
   const acc = accById(t.account_id) || accs.find(a => a.kind === 'cartao') || accs[0];
-  openModal(`<h2>${novo ? 'Novo lançamento' : 'Editar lançamento'}</h2><form>
+  openModal(`<h2>${novo ? 'Novo lançamento' : 'Editar lançamento'}</h2>${t._nota ? `<p class="small assist-nota">${t._nota}</p>` : ''}<form>
     <div class="seg wide"><label><input type="radio" name="tipo" value="saida" ${entrada ? '' : 'checked'}>Saída</label><label><input type="radio" name="tipo" value="entrada" ${entrada ? 'checked' : ''}>Entrada</label></div>
     <label>Valor<input name="valor" inputmode="decimal" required placeholder="0,00" ${novo ? 'autofocus' : ''} value="${t.amount != null ? String(Math.abs(t.amount)).replace('.', ',') : ''}"></label>
     <label>Descrição<input name="desc" required value="${esc(t.description || '')}" id="fdesc"></label>
@@ -919,7 +927,7 @@ function txForm(t = {}) {
     <div class="grid2"><label>Data<input type="date" name="date" required value="${t.date || L.todayISO()}"></label>
     <label>Conta / cartão<select name="acc" id="facc">${accOptions(acc?.id, accs)}</select></label></div>
     ${S.projects.length ? `<label>Obra / centro de custo<select name="proj">${projOptions(t.project_id)}</select></label>` : ''}
-    ${novo ? `<label id="lparc">Parcelas (só cartão)<input name="parc" type="number" min="1" max="48" value="1"></label>` : ''}
+    ${novo ? `<label id="lparc">Parcelas (só cartão)<input name="parc" type="number" min="1" max="48" value="${t.parcelas || 1}"></label>` : ''}
     <label class="check"><input type="checkbox" name="priv" ${t.private ? 'checked' : ''}> Privado (só eu vejo)</label>
     <button class="primary" value="salvar">Salvar</button>
     ${t.status === 'previsto' ? '<button class="ghost" value="confirmar">Confirmar como pago/recebido</button>' : ''}
@@ -945,18 +953,90 @@ function txForm(t = {}) {
       await db.update('transactions', t.id, base); return;
     }
     const n = parseInt(fd.parc || '1', 10), a = accById(fd.acc);
-    if (n > 1 && a.kind === 'cartao') { await db.insert('transactions', L.splitInstallments({ ...base, source: 'manual' }, n, a.closing_day)); return; }
+    if (n > 1 && a.kind === 'cartao') { await db.insert('transactions', L.splitInstallments({ ...base, source: t._source || 'manual' }, n, a.closing_day)); return; }
     const prev = L.findMatch(base, S.transactions.filter(x => x.status === 'previsto'), fd.acc);
     if (prev && await ask(`Isso é o "${prev.description}" previsto para ${L.fmtDate(prev.date)}? (OK = sim, confirmar o fixo)`)) {
       await db.update('transactions', prev.id, { ...base, description: prev.description, project_id: base.project_id || prev.project_id || null, category: category || prev.category, status: (category || prev.category) ? 'conciliado' : 'a_conciliar' });
       return;
     }
-    await db.insert('transactions', { ...base, source: 'manual' });
+    await db.insert('transactions', { ...base, source: t._source || 'manual' });
   });
   const d = $('#fdesc'), c = $('#fcat');
   d?.addEventListener('change', () => { if (!c.value) c.value = ruleCat(L.merchantKey(d.value)) || ''; });
   const syncParc = () => { const lp = $('#lparc'); if (lp) lp.classList.toggle('hidden', accById($('#facc').value)?.kind !== 'cartao'); };
   $('#facc')?.addEventListener('change', syncParc); syncParc();
+}
+
+// ---------------- metas de orçamento por categoria
+function metasCard() {
+  const hoje = L.todayISO(), mk = L.monthKey(hoje), prog = metasDoMes(hoje);
+  if (!prog.length) {
+    if (!S.transactions.length) return '';
+    return `<section class="card"><div class="row"><h3>🎯 Metas por categoria</h3><button class="small" data-action="metas">Definir metas</button></div>
+      <p class="small muted">Defina quanto a casa pode gastar por mês em cada categoria (Mercado, Delivery, Lazer…). O app acompanha, avisa aos 80% e quando o ritmo vai estourar. Dá para sugerir os valores pela média dos últimos meses.</p></section>`;
+  }
+  const tot = prog.reduce((a, p) => ({ meta: a.meta + p.meta, gasto: a.gasto + p.gasto }), { meta: 0, gasto: 0 });
+  const cor = { ok: '', atencao: 'warn', estourou: 'neg' };
+  return `<section class="card metas"><div class="row"><h3>🎯 Metas de ${L.monthLabel(mk).split(' ')[0]}</h3><button class="small ghost" data-action="metas">editar</button></div>
+    <p class="small muted">Usado ${money(tot.gasto)} de ${money(tot.meta)} · ${money(Math.max(0, tot.meta - tot.gasto))} livres nas categorias com meta</p>
+    ${prog.map(p => {
+      const g = Math.min(100, p.gasto / p.meta * 100), a = Math.max(0, Math.min(100 - g, p.agendado / p.meta * 100));
+      return `<div class="meta ${cor[p.status]}" data-action="meta-extrato" data-v="${esc(p.category)}">
+        <div class="row"><span>${esc(p.category)}</span><b>${money(p.gasto)} <small class="muted">de ${money(p.meta)}</small></b></div>
+        <div class="pbar thin"><i class="${p.status === 'estourou' ? 'g' : ''}" style="width:${g}%"></i><i class="ap" style="width:${a}%"></i></div>
+        <small class="muted">${p.status === 'estourou' ? `passou ${money(-p.resta)}` : `resta ${money(p.resta)}`}${p.agendado ? ` · ${money(p.agendado)} agendado` : ''}${p.status === 'atencao' && p.projecao > p.meta ? ` · ritmo leva a ${money(p.projecao)}` : ''}</small></div>`;
+    }).join('')}</section>`;
+}
+function budgetForm() {
+  const hoje = L.todayISO(), medias = L.categoryAverages(S.transactions, hoje), atual = Object.fromEntries((S.budgets || []).map(b => [b.category, b]));
+  const cats = [...L.CATEGORIAS_GASTO].sort((a, b) => (medias[b] || 0) - (medias[a] || 0) || a.localeCompare(b));
+  const fmt = v => (v ? String(L.round2(v)).replace('.', ',') : '');
+  openModal(`<h2>🎯 Metas por mês</h2>
+    <p class="small muted">Quanto a casa pode gastar por mês em cada categoria. Deixe vazio para não ter meta. Ao lado, a média dos últimos 3 meses.</p>
+    <button class="ghost small" type="button" id="sugerir">Sugerir pela média (10% abaixo)</button>
+    <form class="metas-form">${cats.map(c => `<label class="row"><span>${esc(c)}${medias[c] ? ` <small class="muted">média ${money(medias[c])}</small>` : ''}</span>
+      <input name="m:${esc(c)}" inputmode="decimal" placeholder="—" value="${fmt(atual[c]?.amount)}" data-media="${medias[c] || ''}" style="max-width:7.5rem"></label>`).join('')}
+    <button class="primary">Salvar metas</button></form>`, async fd => {
+    for (const c of cats) {
+      const v = L.round2(Math.abs(L.parseMoney(fd['m:' + c] || '0')));
+      const b = atual[c];
+      if (v > 0 && !b) await db.insert('budgets', { category: c, amount: v });
+      else if (v > 0 && Math.abs(b.amount - v) > 0.004) await db.update('budgets', b.id, { amount: v });
+      else if (!v && b) await db.remove('budgets', b.id);
+    }
+    toast('Metas salvas');
+  });
+  $('#sugerir')?.addEventListener('click', () => {
+    document.querySelectorAll('.metas-form input[data-media]').forEach(i => {
+      const m = Number(i.dataset.media); if (m && !i.value) i.value = String(Math.round(m * 0.9 / 10) * 10).replace('.', ',');
+    });
+  });
+}
+
+// ---------------- assistente de lançamento por texto (digitado ou ditado pelo microfone do teclado)
+function assistenteBox() {
+  if (!S.accounts.length) return '';
+  return `<form class="assist" id="assist-form" autocomplete="off">
+    <input id="assist" enterkeyhint="send" placeholder="💬 Ex.: gastei 45,90 na padaria no cartão">
+    <button class="primary" aria-label="Lançar">➤</button></form>`;
+}
+function ligarAssistente() {
+  const f = $('#assist-form'); if (!f || f._ligado) return; f._ligado = true;
+  f.addEventListener('submit', e => {
+    e.preventDefault();
+    const txt = $('#assist').value.trim(); if (!txt) return;
+    if (exigeContaPropria()) return;
+    const r = L.parseAssistente(txt, { today: L.todayISO(), me: me(), members: S.members, ruleCat,
+      accounts: S.accounts.filter(a => !a.archived && podeMexer(a)) });
+    if (r.valor == null) { toast('Não achei o valor. Ex.: "mercado 312,40" ou "recebi 3700 salário".', 5000); return; }
+    const acc = accById(r.account_id);
+    const partes = [`${r.amount > 0 ? 'Entrada' : 'Saída'} de <b>${money(Math.abs(r.amount))}</b>`, r.parcelas > 1 ? `em ${r.parcelas}x` : '',
+      `em ${esc(L.fmtDate(r.date))}`, acc ? `· ${esc(acc.name)}${acc.owner_id !== me() ? ' de ' + esc(memberName(acc.owner_id)) : ''}` : '',
+      r.category ? `· ${esc(r.category)}` : '· sem categoria (pode escolher abaixo)'];
+    $('#assist').value = '';
+    txForm({ description: r.description, amount: r.amount, date: r.date, account_id: r.account_id, category: r.category, parcelas: r.parcelas,
+      _source: 'assistente', _nota: `💬 Entendi: ${partes.filter(Boolean).join(' ')}. Confira e toque em Salvar.` });
+  });
 }
 
 function memberForm(m) {
@@ -1156,6 +1236,8 @@ function onClick(e) {
     case 'account-new': accountForm(); break;
     case 'account-edit': accountForm(accById(id)); break;
     case 'member-edit': memberForm(S.members.find(m => m.id === id)); break;
+    case 'metas': budgetForm(); break;
+    case 'meta-extrato': S.view = 'lancamentos'; S.fCat = v; S.busca = ''; S.month = L.monthKey(L.todayISO()); render(); break;
     case 'rec-new': recForm(); break;
     case 'rec-edit': recForm(S.recurring.find(r => r.id === id)); break;
     case 'pay': payForm(accById(el.dataset.card), v); break;

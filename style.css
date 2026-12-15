@@ -154,3 +154,17 @@ a.btn.primary { background: #25d366; color: #fff; font-weight: 600; }
 .card.txlist > .dia:first-child { border-top: 0; }
 .txlist .dia b { font-size: .9rem; }
 .txlist ul.txlist > .tx:first-child { border-top: 0; }
+
+/* assistente de lançamento */
+.assist { display: flex; gap: .5rem; margin: 0 0 .8rem; }
+.assist input { flex: 1; margin: 0; }
+.assist button { width: auto; padding: 0 1rem; margin: 0; }
+.assist-nota { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .55rem .7rem; }
+/* metas por categoria */
+.metas .meta { padding: .45rem 0; border-top: 1px solid var(--line); cursor: pointer; }
+.metas .meta:first-of-type { border-top: 0; }
+.metas .meta .row { margin: 0; font-size: .92rem; }
+.metas .meta.warn .row b { color: var(--warn); }
+.metas .meta.neg .row b { color: var(--neg); }
+.metas-form label.row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin: .3rem 0; }
+.metas-form label.row input { margin: 0; text-align: right; }

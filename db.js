@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 
 export const isDemo = !CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_ANON_KEY || new URLSearchParams(location.search).has('demo');
-const TABLES = ['accounts', 'transactions', 'recurring', 'rules', 'projects', 'quotes'];
+const TABLES = ['accounts', 'transactions', 'recurring', 'rules', 'projects', 'quotes', 'budgets'];
 
 export async function createDB() {
   return isDemo ? new LocalDB() : await SupaDB.create();
@@ -53,9 +53,9 @@ class SupaDB {
     return out;
   }
   async loadAll() {
-    const [accounts, transactions, recurring, rules, projects, quotes, members] = await Promise.all([...TABLES.map(t => this.all(t)),
+    const [accounts, transactions, recurring, rules, projects, quotes, budgets, members] = await Promise.all([...TABLES.map(t => this.all(t)),
       this.c.from('members').select('id,name,household_id').eq('household_id', this.hid).then(r => this.ok(r))]);
-    return { accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum), quotes: quotes.map(fixNum), members };
+    return { accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum), quotes: quotes.map(fixNum), budgets: budgets.map(fixNum), members };
   }
   async insert(table, rows) {
     rows = (Array.isArray(rows) ? rows : [rows]).map(r => ({ ...r, household_id: this.hid }));
@@ -117,7 +117,7 @@ class LocalDB {
     this.s = {
       household: { id: hid, admin_id: me, name: 'Nossa casa', invite_code: 'DEMO1234' },
       members: [{ id: me, household_id: hid, name: 'Você', ingest_token: 'demo' }, { id: esposa, household_id: hid, name: 'Esposa', ingest_token: 'demo2' }],
-      accounts: [], transactions: [], recurring: [], rules: [], projects: [], quotes: [],
+      accounts: [], transactions: [], recurring: [], rules: [], projects: [], quotes: [], budgets: [],
     };
     this.save();
   }
@@ -125,7 +125,7 @@ class LocalDB {
   async user() { return { id: this.s.members[0].id }; }
   async signOut() {}
   async loadProfile() { return { me: this.s.members[0], household: this.s.household, members: this.s.members }; }
-  async loadAll() { return structuredClone({ accounts: this.s.accounts, transactions: this.s.transactions, recurring: this.s.recurring, rules: this.s.rules, projects: this.s.projects, quotes: this.s.quotes }); }
+  async loadAll() { this.s.budgets ||= []; return structuredClone({ accounts: this.s.accounts, transactions: this.s.transactions, recurring: this.s.recurring, rules: this.s.rules, projects: this.s.projects, quotes: this.s.quotes, budgets: this.s.budgets }); }
   async insert(table, rows) {
     rows = (Array.isArray(rows) ? rows : [rows]).map(r => ({
       id: uuid(), household_id: this.s.household.id, created_at: new Date().toISOString(),

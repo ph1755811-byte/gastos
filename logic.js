@@ -429,3 +429,168 @@ export function payCycles(paydays, txs, today, { antes = 5, depois = 1, contas =
   const ini = Math.max(0, atual - antes);
   return { ciclos: ciclos.slice(ini, atual + depois + 1), atual: atual - ini };
 }
+
+// ---------- metas de orçamento por categoria ----------
+const RECEITAS = new Set(['Salário', 'Outras receitas']);
+export const CATEGORIAS_GASTO = CATEGORIAS.filter(c => !NAO_GASTO.has(c) && !RECEITAS.has(c));
+export const CATEGORIAS_OBRA = new Set(['Móveis e planejados', 'Material de construção', 'Mão de obra', 'Projeto e taxas de obra']);
+
+/**
+ * Andamento das metas do mês: quanto já foi gasto (realizado), quanto ainda está agendado (previsto)
+ * e a projeção pelo ritmo do mês. Gasto = saídas da categoria no mês; estornos (entradas na categoria) abatem.
+ */
+export function budgetProgress(budgets, txs, mk, today) {
+  const { y, m } = parseISO(`${mk}-01`), dim = daysInMonth(y, m);
+  const dia = monthKey(today) === mk ? parseISO(today).d : (mk < monthKey(today) ? dim : 0);
+  return budgets.filter(b => Number(b.amount) > 0).map(b => {
+    const doMes = txs.filter(t => t.category === b.category && monthKey(t.date) === mk);
+    const gasto = round2(Math.max(0, -doMes.filter(t => t.status !== 'previsto').reduce((s, t) => s + Number(t.amount), 0)));
+    const agendado = round2(-doMes.filter(t => t.status === 'previsto' && t.amount < 0).reduce((s, t) => s + Number(t.amount), 0));
+    const meta = Number(b.amount);
+    const projecao = dia > 0 ? round2(gasto / dia * dim) : 0;
+    const pct = Math.round(gasto / meta * 100);
+    const total = gasto + agendado;
+    const status = total > meta + 0.009 ? 'estourou' : (pct >= 80 || (dia >= 7 && projecao > meta)) ? 'atencao' : 'ok';
+    return { category: b.category, meta, gasto, agendado, resta: round2(meta - total), pct, projecao, status, id: b.id };
+  }).sort((a, b) => b.gasto / b.meta - a.gasto / a.meta);
+}
+
+/** Média mensal por categoria nos últimos `meses` meses fechados — base para sugerir metas. */
+export function categoryAverages(txs, today, meses = 3) {
+  const mk = monthKey(today), soma = {}, comDados = new Set();
+  for (const t of txs) {
+    // gastos de obra/orçamento são pontuais e têm controle próprio: não entram na média do dia a dia
+    if (t.status === 'previsto' || !t.category || NAO_GASTO.has(t.category) || RECEITAS.has(t.category) || t.project_id || t.quote_id || CATEGORIAS_OBRA.has(t.category)) continue;
+    const k = monthKey(t.date);
+    if (k >= mk || k < addMonthKey(mk, -meses)) continue;
+    comDados.add(k);
+    soma[t.category] = (soma[t.category] || 0) - Number(t.amount);
+  }
+  const n = Math.max(1, comDados.size), out = {};
+  for (const [c, v] of Object.entries(soma)) if (v > 0) out[c] = round2(v / n);
+  return out;
+}
+
+export function budgetAlerts(progress) {
+  return progress.filter(p => p.status !== 'ok').map(p => ({
+    tipo: 'meta', nivel: p.status === 'estourou' ? 'alto' : 'medio', categoria: p.category, valor: p.gasto, media: p.meta,
+    texto: p.status === 'estourou'
+      ? `Meta de ${p.category} estourada: ${fmtBRL(p.gasto + p.agendado)} de ${fmtBRL(p.meta)}${p.agendado ? ' (contando o agendado)' : ''}.`
+      : p.pct >= 80 ? `${p.category}: ${p.pct}% da meta já usada (${fmtBRL(p.gasto)} de ${fmtBRL(p.meta)}).`
+      : `${p.category}: no ritmo atual o mês fecha em ${fmtBRL(p.projecao)}, acima da meta de ${fmtBRL(p.meta)}.`,
+  }));
+}
+
+// ---------- assistente: lançamento por texto ("gastei 45,90 na padaria ontem no cartão") ----------
+const semAcento = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const PALAVRAS_CATEGORIA = [
+  [/\b(supermercado|mercado|hortifruti|sacolao|feira|atacadao|assai|carrefour)\b/, 'Mercado'],
+  [/\b(padaria|pao|paes)\b/, 'Padaria'],
+  [/\b(ifood|delivery|rappi|ze delivery)\b/, 'Delivery'],
+  [/\b(restaurante|almoco|jantar|lanche|lanchonete|pizza|hamburguer|sushi|cafe|cafeteria)\b/, 'Restaurante'],
+  [/\b(uber|99|taxi|onibus|metro|estacionamento|pedagio|passagem de onibus)\b/, 'Transporte'],
+  [/\b(gasolina|combustivel|posto|etanol|alcool|diesel|abastec\w*)\b/, 'Combustível'],
+  [/\b(farmacia|remedio|remedios|drogaria|drogasil|raia)\b/, 'Farmácia'],
+  [/\b(medico|consulta|exame|dentista|plano de saude|hospital|psicolog\w*|fisioterap\w*)\b/, 'Saúde'],
+  [/\b(escola|curso|faculdade|mensalidade escolar|livro|livros|material escolar)\b/, 'Educação'],
+  [/\b(luz|energia|agua|internet|gas|telefone|celular|condominio|iptu)\b/, 'Contas da casa'],
+  [/\b(aluguel)\b/, 'Moradia'],
+  [/\b(pedreiro|mao de obra|eletricista|encanador|pintor|gesseiro|azulejista|diarista|servente)\b/, 'Mão de obra'],
+  [/\b(cimento|areia|tijolo|piso|pisos|porcelanato|argamassa|tinta|material de construcao|madeira|ferragem)\b/, 'Material de construção'],
+  [/\b(moveis|movel|marcenaria|marceneiro|planejad\w*|sofa|colchao)\b/, 'Móveis e planejados'],
+  [/\b(netflix|spotify|assinatura|amazon prime|disney|hbo|youtube premium|icloud)\b/, 'Assinaturas'],
+  [/\b(roupa|roupas|sapato|tenis|camisa|calca|vestido)\b/, 'Vestuário'],
+  [/\b(pet|petshop|racao|veterinario|banho e tosa)\b/, 'Pets'],
+  [/\b(cinema|show|teatro|bar|balada|passeio)\b/, 'Lazer'],
+  [/\b(presente|presentes)\b/, 'Presentes'],
+  [/\b(geladeira|fogao|microondas|maquina de lavar|eletrodomestico\w*|televisao|notebook)\b/, 'Compras'],
+  [/\b(hotel|pousada|viagem|passagem aerea|airbnb)\b/, 'Viagem'],
+  [/\b(fralda|fraldas|creche|baba)\b/, 'Filhos'],
+  [/\b(salario|adiantamento)\b/, 'Salário'],
+];
+const VERBOS_ENTRADA = /\b(recebi|recebemos|ganhei|ganhamos|entrou|caiu|reembolso|reembolsaram|me pagaram|depositaram)\b/;
+const RUIDO = new Set(('gastei gastamos paguei pagamos comprei compramos recebi recebemos ganhei ganhamos entrou caiu foi foram deu custou ' +
+  'de do da dos das no na nos nas em com pra para pro o a os as um uma uns umas e reais real conto contos pila r$ rs hoje ontem anteontem dia ' +
+  'cartao credito debito pix conta corrente via pelo pela meu minha nosso nossa lancar lanca anota anotar registra registrar mil vezes parcelado parcelada sem juros x')
+  .split(' '));
+
+/**
+ * Interpreta um texto livre em um lançamento. Devolve só o que conseguiu entender:
+ * { amount (negativo = saída), date, description, category, account_id, parcelas, entendido: [...], faltando: [...] }.
+ * ctx: { today, accounts, me, members, ruleCat(key) }
+ */
+export function parseAssistente(texto, ctx) {
+  const today = ctx.today || todayISO();
+  let s = ' ' + semAcento(texto).replace(/[!?;]/g, ' ') + ' ';
+  const out = { parcelas: 1, entendido: [], faltando: [] };
+
+  // parcelas: "3x", "em 3 vezes", "parcelado em 10"
+  const mp = s.match(/\b(\d{1,2})\s*x\b|\bem\s+(\d{1,2})\s*(?:x|vezes)\b|\bparcelad[oa]\s+em\s+(\d{1,2})\b/);
+  if (mp) { out.parcelas = Math.max(1, parseInt(mp[1] || mp[2] || mp[3], 10)); s = s.replace(mp[0], ' '); }
+
+  // data: dd/mm(/aa), "dia 12", hoje, ontem, anteontem
+  let date = today;
+  const md = s.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  const mdia = s.match(/\bdia\s+(\d{1,2})\b/);
+  const { y: ty, m: tm } = parseISO(today);
+  if (md) {
+    const yy = md[3] ? (md[3].length === 2 ? 2000 + +md[3] : +md[3]) : ty;
+    let d = toISO(yy, +md[2], Math.min(+md[1], daysInMonth(yy, +md[2])));
+    if (!md[3] && d > today) d = toISO(yy - 1, +md[2], +md[1]);
+    date = d; s = s.replace(md[0], ' ');
+  } else if (mdia) {
+    let d = dayInMonth(monthKey(today), +mdia[1]);
+    if (d > today) d = dayInMonth(addMonthKey(monthKey(today), -1), +mdia[1]);
+    date = d; s = s.replace(mdia[0], ' ');
+  } else if (/\banteontem\b/.test(s)) date = addDays(today, -2);
+  else if (/\bontem\b/.test(s)) date = addDays(today, -1);
+  out.date = date;
+  if (date !== today) out.entendido.push('data');
+
+  // valor: "45,90", "R$ 1.200", "1200", "2 mil", "1,5 mil"
+  const mv = s.match(/(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(\s*mil\b)?/);
+  if (mv) {
+    let v = parseMoney(mv[1].includes(',') || /\.\d{3}$/.test(mv[1]) ? mv[1] : mv[1].replace('.', ','));
+    if (mv[2]) v *= 1000;
+    out.valor = round2(v); s = s.replace(mv[0], ' ');
+  } else out.faltando.push('valor');
+
+  const entrada = VERBOS_ENTRADA.test(s);
+
+  // conta: nome de outra pessoa da casa, banco citado, cartão x conta
+  const visiveis = (ctx.accounts || []).filter(a => !a.archived);
+  let dono = ctx.me;
+  for (const m of ctx.members || []) {
+    const nome = semAcento(m.name).trim().split(/\s+/)[0];
+    if (m.id !== ctx.me && nome.length >= 3 && new RegExp(`\\b${nome}\\b`).test(s) && visiveis.some(a => a.owner_id === m.id)) {
+      dono = m.id; s = s.replace(new RegExp(`\\b(d[ao]\\s+)?${nome}\\b`), ' ');
+    }
+  }
+  let kind = /\b(cartao|credito)\b/.test(s) || out.parcelas > 1 ? 'cartao' : /\b(pix|debito|conta|boleto|transferencia|ted)\b/.test(s) || entrada ? 'conta' : null;
+  let cands = visiveis.filter(a => a.owner_id === dono);
+  const porNome = cands.filter(a => semAcento(a.name).split(/\s+/).some(w => w.length >= 3 && !['conta', 'cartao', 'corrente'].includes(w) && new RegExp(`\\b${w}\\b`).test(s)));
+  if (porNome.length) { cands = porNome; for (const a of porNome) for (const w of semAcento(a.name).split(/\s+/)) if (w.length >= 3) s = s.replace(new RegExp(`\\b${w}\\b`, 'g'), ' '); }
+  const acc = (kind && cands.find(a => a.kind === kind)) || cands.find(a => a.kind === 'conta') || cands[0];
+  if (acc) { out.account_id = acc.id; if (kind || dono !== ctx.me || porNome.length) out.entendido.push('conta'); }
+
+  // descrição: o que sobra sem as palavras de ligação
+  const palavras = s.replace(/[^\p{L}\p{N}\s&-]/gu, ' ').split(/\s+/).filter(w => w && !RUIDO.has(w) && !/^\d+$/.test(w));
+  const original = String(texto || '').split(/\s+/);
+  const bonita = palavras.map(w => original.find(o => semAcento(o).replace(/[^\p{L}\p{N}&-]/gu, '') === w)?.replace(/[^\p{L}\p{N}&-]/gu, '') || w);
+  const desc = bonita.join(' ').trim();
+  out.description = desc ? desc.charAt(0).toUpperCase() + desc.slice(1) : (entrada ? 'Recebimento' : '');
+  if (!desc) out.faltando.push('descrição');
+
+  // categoria: regra aprendida > palavras-chave > receita genérica
+  const key = merchantKey(out.description);
+  let cat = (ctx.ruleCat && desc && ctx.ruleCat(key)) || null;
+  if (!cat) { const alvo = ' ' + semAcento(texto) + ' '; for (const [re, c] of PALAVRAS_CATEGORIA) if (re.test(alvo)) { cat = c; break; } }
+  if (!cat && entrada) cat = 'Outras receitas';
+  if (cat === 'Salário' && !entrada) cat = null;
+  out.category = cat;
+  if (cat) out.entendido.push('categoria');
+
+  if (out.valor != null) out.amount = entrada ? out.valor : -out.valor;
+  out.ok = out.valor != null && !!out.description && !!out.account_id;
+  return out;
+}
