@@ -90,7 +90,7 @@ const CAT = {
   'Material de construção': ['tijolo', 'obra'], 'Mão de obra': ['capacete', 'obra'], 'Projeto e taxas de obra': ['planta', 'obra'],
   'Impostos e taxas': ['recibo', 'fin'], 'Tarifas bancárias': ['banco', 'fin'], 'Juros e multas': ['porcento', 'fin'],
   'Empréstimos e financiamentos': ['dinheiro', 'fin'], 'Seguros': ['escudo', 'fin'], 'Outros': ['etiqueta', 'fin'],
-  'Salário': ['dinheiro', 'receita'], 'Adiantamento': ['dinheiro', 'receita'], 'Vale-alimentação': ['talher', 'receita'],
+  'Salário': ['dinheiro', 'receita'], 'Adiantamento': ['dinheiro', 'receita'], 'Vale-alimentação': ['talher', 'receita'], 'Vale-transporte': ['carro', 'receita'],
   '13º e férias': ['presente', 'receita'], 'Freelance e extras': ['maleta', 'receita'], 'Aluguel recebido': ['casa', 'receita'],
   'Rendimentos': ['grafico', 'receita'], 'Reembolso': ['voltar', 'receita'], 'Outras receitas': ['dinheiro', 'receita'],
   'Transferência': ['setas', 'fin'], 'Pagamento de fatura': ['cartao', 'fin'], 'Investimentos': ['grafico', 'fin'],

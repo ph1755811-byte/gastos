@@ -297,3 +297,5 @@ h3.lead { gap: .55rem; }
 .concil.fechado .cab small { display: block; }
 .sug-mini { display: block; font-size: .7rem; font-weight: 500; color: var(--accent-2); text-align: right; }
 .card > .chips { margin: .2rem 0 .4rem; }
+.concil .prev-sel { display: block; margin-top: .55rem; font-size: .8rem; color: var(--muted); }
+.concil .prev-sel select { margin-top: .3rem; }

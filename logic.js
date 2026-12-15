@@ -21,7 +21,7 @@ export const CATEGORIAS_PADRAO = {
     // financeiro
     'Impostos e taxas', 'Tarifas bancárias', 'Juros e multas', 'Empréstimos e financiamentos', 'Seguros', 'Outros',
   ],
-  receita: ['Salário', 'Adiantamento', 'Vale-alimentação', '13º e férias', 'Freelance e extras', 'Aluguel recebido', 'Rendimentos', 'Reembolso', 'Outras receitas'],
+  receita: ['Salário', 'Adiantamento', 'Vale-transporte', 'Vale-alimentação', '13º e férias', 'Freelance e extras', 'Aluguel recebido', 'Rendimentos', 'Reembolso', 'Outras receitas'],
 };
 // Movimentações: não são gasto nem receita (só mudam o dinheiro de lugar) — fixas, não editáveis
 export const MOVIMENTACOES = ['Transferência', 'Pagamento de fatura', 'Investimentos'];
@@ -682,6 +682,20 @@ const RECEITA_SALARIO = /\b(salario|folha de pagamento|proventos|pagamento de sa
 const RECEITA_RENDIMENTO = /\b(rendimento|rendimentos|juros sobre)\b/;
 const RECEITA_REEMBOLSO = /\b(estorno|reembolso|cashback|devolucao)\b/;
 
+/** O nome no Pix é desta pessoa? ("PEDRO SERVICOS CONTABEIS LTDA" bate com "Pedro") */
+export function nomeBate(nomePix, nome) {
+  const p = ' ' + semAcento(nomePix).replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  const nomes = [].concat(nome || []).map(n => semAcento(n).trim()).filter(n => n.length >= 3);
+  return nomes.some(n => p.includes(' ' + n + ' '));
+}
+/** Transferência sua para você: dia 3–9 salário, 17–23 adiantamento, 27–2 vale-transporte. */
+export function receitaPeloDia(iso) {
+  const d = parseISO(iso).d;
+  if (d >= 3 && d <= 9) return 'Salário';
+  if (d >= 17 && d <= 23) return 'Adiantamento';
+  if (d >= 27 || d <= 2) return 'Vale-transporte';
+  return null;
+}
 /** Nome da pessoa num Pix/transferência do Nubank ("Transferência enviada pelo Pix - FULANO - ..."). */
 export function pessoaDoPix(desc) {
   const d = String(desc || '');
@@ -704,11 +718,12 @@ export function sugerirCategoria(t, ctx = {}) {
   if (MOV_FATURA.test(d)) return { category: 'Pagamento de fatura', fonte: 'movimentação' };
   if (MOV_INVEST.test(d)) return { category: 'Investimentos', fonte: 'movimentação' };
   const pessoa = pessoaDoPix(t.description);
-  if (pessoa && ctx.pessoas?.length) {
-    const p = semAcento(pessoa);
-    if (ctx.pessoas.some(n => { const nn = semAcento(n).trim(); return nn.length >= 3 && (p.startsWith(nn + ' ') || p === nn || p.includes(' ' + nn + ' ') || p.startsWith(nn)); }))
-      return { category: 'Transferência', fonte: 'movimentação' };
+  // transferência que você mesmo fez para você (da PJ ou de outra conta sua): receita pelo dia do mês
+  if (pessoa && t.amount > 0 && ctx.donoNome && nomeBate(pessoa, ctx.donoNome(t))) {
+    const c = receitaPeloDia(t.date);
+    return existe(c) ? { category: c, fonte: 'dia' } : null;
   }
+  if (pessoa && ctx.pessoas?.some(n => nomeBate(pessoa, n))) return { category: 'Transferência', fonte: 'movimentação' };
   if (t.amount > 0) {
     const c = RECEITA_SALARIO.test(d) ? 'Salário' : RECEITA_RENDIMENTO.test(d) ? 'Rendimentos' : RECEITA_REEMBOLSO.test(d) ? 'Reembolso' : null;
     return existe(c) ? { category: c, fonte: 'tipo' } : null;
@@ -730,15 +745,35 @@ export function historicoCategorias(txs) {
 }
 
 /** Agrupa pendentes por loja, com a sugestão de cada grupo. Grupos maiores primeiro. */
+export const ehTransferencia = desc => !!pessoaDoPix(desc) || /\b(transfer[eê]ncia|pix|ted|doc)\b/i.test(String(desc || ''));
 export function gruposConciliar(pendentes, ctx) {
   const g = new Map();
   for (const t of pendentes) {
-    const k = t.merchant_key || merchantKey(t.description) || t.id;
+    // Pix e transferências ficam sempre separados: cada um pode ser uma coisa diferente
+    const k = ehTransferencia(t.description) ? t.id : (t.merchant_key || merchantKey(t.description) || t.id);
     const sinal = t.amount < 0 ? '-' : '+';
     const id = k + sinal;
     if (!g.has(id)) g.set(id, { key: k, itens: [], total: 0 });
     const x = g.get(id); x.itens.push(t); x.total = round2(x.total + t.amount);
   }
-  return [...g.values()].map(x => ({ ...x, sugestao: sugerirCategoria(x.itens[0], ctx) }))
+  return [...g.values()].map(x => ({ ...x, individual: x.key === x.itens[0].id, sugestao: sugerirCategoria(x.itens[0], ctx) }))
     .sort((a, b) => b.itens.length - a.itens.length || Math.abs(b.total) - Math.abs(a.total));
+}
+
+/**
+ * Recebimentos (ou pagamentos) previstos que podem ser este lançamento do banco:
+ * mesmo sentido (entrada/saída), até `dias` de distância. Mais perto na data primeiro; empate, valor mais parecido.
+ */
+export function previstosCandidatos(t, txs, dias = 20) {
+  // saídas: só valores parecidos (até 30% de diferença); entradas: qualquer valor (transferência da PJ pode vir diferente)
+  const perto = p => t.amount > 0 || Math.abs(Math.abs(p.amount) - Math.abs(t.amount)) <= Math.abs(p.amount) * 0.3;
+  return txs.filter(p => p.status === 'previsto' && p.id !== t.id && Math.sign(p.amount) === Math.sign(t.amount) && Math.abs(diffDays(p.date, t.date)) <= dias && perto(p))
+    .map(p => ({ p, dd: Math.abs(diffDays(p.date, t.date)), dv: Math.abs(Math.abs(p.amount) - Math.abs(t.amount)) }))
+    .sort((a, b) => a.dd - b.dd || a.dv - b.dv).map(x => x.p);
+}
+
+/** O previsto que dá para ligar sozinho: até 7 dias e até 25% de diferença no valor. */
+export function previstoProvavel(t, cands) {
+  const p = cands[0];
+  return p && Math.abs(diffDays(p.date, t.date)) <= 7 && Math.abs(Math.abs(p.amount) - Math.abs(t.amount)) <= Math.abs(p.amount) * 0.25 ? p : null;
 }

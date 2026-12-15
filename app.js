@@ -439,9 +439,10 @@ function ligarExtrato() {
 function ctxConciliador() {
   const pessoas = S.members.flatMap(m => { const n = String(m.name || '').trim(); return n ? [n, n.split(/\s+/)[0]] : []; });
   return { rules: new Map(S.rules.map(r => [r.merchant_key, r.category])), historico: L.historicoCategorias(S.transactions),
-    categorias: [...catNomes('gasto'), ...catNomes('receita')], pessoas };
+    categorias: [...catNomes('gasto'), ...catNomes('receita')], pessoas,
+    donoNome: t => { const n = String(S.members.find(m => m.id === ownerOf(t))?.name || '').trim(); return n ? [n, n.split(/\s+/)[0]] : []; } };
 }
-const FONTE_SUG = { regra: 'regra aprendida', 'histórico': 'como vocês já classificaram', 'movimentação': 'movimentação entre contas', loja: 'pelo nome da loja', tipo: 'pelo tipo de entrada' };
+const FONTE_SUG = { dia: 'transferência sua, pelo dia do mês', regra: 'regra aprendida', 'histórico': 'como vocês já classificaram', 'movimentação': 'movimentação entre contas', loja: 'pelo nome da loja', tipo: 'pelo tipo de entrada' };
 function viewConciliar() {
   const today = L.todayISO();
   const tx = (S.scope === 'casa' ? S.transactions : scopeTx());
@@ -449,17 +450,27 @@ function viewConciliar() {
   const venc = tx.filter(t => t.status === 'previsto' && t.date < today).sort((a, b) => a.date.localeCompare(b.date));
   const grupos = L.gruposConciliar(pend, ctxConciliador());
   S.gruposConc = grupos;
-  const comSug = grupos.filter(g => g.sugestao), qtdSug = comSug.reduce((n, g) => n + g.itens.length, 0);
+  // entrada/saída avulsa: pode ser um recebimento ou pagamento previsto (salário do dia 30, conta agendada...)
+  for (const g of grupos) {
+    const t0 = g.itens[0], dono = accById(t0.account_id)?.owner_id;
+    g.cands = g.itens.length === 1 ? L.previstosCandidatos(t0, S.transactions.filter(p => !dono || ownerOf(p) === dono)) : [];
+    g.pre = L.previstoProvavel(t0, g.cands);
+  }
+  const comSug = grupos.filter(g => g.sugestao && !g.pre), qtdSug = comSug.reduce((n, g) => n + g.itens.length, 0);
   const grupo = (g, i) => {
     const t0 = g.itens[0], a = accById(t0.account_id) || {}, n = g.itens.length;
     const datas = n > 1 ? `${L.fmtDate(g.itens.at(-1).date)} a ${L.fmtDate(t0.date)}` : L.fmtDate(t0.date);
     const fechado = S.concRecolhido && !S.concAbertos.has(g.key + Math.sign(g.total));
+    const cands = g.cands, pre = g.pre;
+    const catIni = g.sugestao?.category || t0.category || pre?.category || '';
     return `<form class="concil${fechado ? ' fechado' : ''}" data-grupo="${i}">
       <div class="row cab" data-action="conc-abre" data-v="${esc(g.key + Math.sign(g.total))}"><div class="lead">${iconeTx({ ...t0, category: g.sugestao?.category || t0.category }, a)}<div><strong>${esc(t0.description)}</strong>
         <small>${n > 1 ? `<b>${n} lançamentos</b> · ` : ''}${datas} · ${esc(a.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(a.owner_id)) : ''}</small></div></div>
         <b class="${g.total < 0 ? 'neg' : 'pos'}">${money(g.total)}${fechado ? `<small class="sug-mini">${g.sugestao ? esc(g.sugestao.category) : 'sem sugestão'}</small>` : ''}</b></div>
       ${g.sugestao ? `<p class="sug">Sugestão: <b>${esc(g.sugestao.category)}</b> · ${FONTE_SUG[g.sugestao.fonte] || ''}</p>` : ''}
-      <div class="row">${catSelect({ value: g.sugestao?.category || t0.category || '', tipo: t0.amount > 0 ? 'receita' : 'gasto', required: true, vazio: 'Escolha a categoria' })}
+      ${cands.length ? `<label class="prev-sel">${t0.amount > 0 ? 'É o recebimento de' : 'É o pagamento de'}<select name="prev">
+        <option value="">— nenhum (só classificar) —</option>${cands.map(p => `<option value="${p.id}" ${pre && pre.id === p.id ? 'selected' : ''}>${esc(p.description)} · ${L.fmtDate(p.date)} · ${money(p.amount)}</option>`).join('')}</select></label>` : ''}
+      <div class="row">${catSelect({ value: catIni, tipo: t0.amount > 0 ? 'receita' : 'gasto', required: !cands.length, vazio: cands.length ? 'Categoria do previsto' : 'Escolha a categoria' })}
       <button class="primary small">${n > 1 ? `Conciliar ${n}` : 'Conciliar'}</button></div>
       ${S.projects.length ? `<div class="row"><select name="proj">${projOptions(t0.project_id)}</select></div>` : ''}
       ${g.key && !g.key.includes('-') ? `<label class="check"><input type="checkbox" name="lembrar" checked> Fazer sozinho nas próximas vezes</label>` : ''}
@@ -1101,7 +1112,15 @@ function catNomes(kind) {
   return lista.length ? lista.sort((a, b) => a.localeCompare(b, 'pt-BR')) : [...L.CATEGORIAS_PADRAO[kind]];
 }
 async function garantirCategorias() {
-  if ((S.categories || []).length) return;
+  // categorias que entraram depois no padrão: cria uma vez nas casas que já existiam
+  const NOVAS = [['Vale-transporte', 'receita']];
+  if ((S.categories || []).length) {
+    const falta = NOVAS.filter(([n]) => !S.categories.some(c => c.name === n) && !localStorage.getItem('cat-nova:' + n));
+    if (!falta.length) return;
+    await db.seedCategories(falta.map(([name, kind]) => ({ name, kind })));
+    falta.forEach(([n]) => localStorage.setItem('cat-nova:' + n, '1'));
+    return reload();
+  }
   await db.seedCategories([...L.CATEGORIAS_PADRAO.gasto.map(name => ({ name, kind: 'gasto' })), ...L.CATEGORIAS_PADRAO.receita.map(name => ({ name, kind: 'receita' }))]);
   await reload();
 }
@@ -1318,8 +1337,18 @@ async function conciliarGrupo(g, category, lembrar, project_id) {
   }
   return ids.length + extra;
 }
+// O lançamento do banco "vira" o previsto: o previsto fica com valor, data e conta reais, e a cópia do banco sai.
+async function baixarPrevisto(t, prevId, cat) {
+  const p = S.transactions.find(x => x.id === prevId); if (!p) throw new Error('Previsto não encontrado. Atualize a tela.');
+  const category = (cat && cat !== '__nova' ? cat : '') || p.category || null;
+  await db.remove('transactions', t.id);   // sai antes, para o código do banco poder ir para o previsto
+  await db.update('transactions', p.id, { amount: t.amount, date: t.date, account_id: t.account_id, external_id: t.external_id || null,
+    category, status: category ? 'conciliado' : 'a_conciliar' });
+  toast(`Baixado em "${p.description}" (${L.fmtDate(p.date)}) com ${money(t.amount)} de ${L.fmtDate(t.date)}`, 5000);
+  await reload(); render();
+}
 async function conciliarTudo() {
-  const grupos = (S.gruposConc || []).filter(g => g.sugestao);
+  const grupos = (S.gruposConc || []).filter(g => g.sugestao && !g.pre);   // o que parece um previsto fica para você confirmar
   if (!grupos.length) return;
   let n = 0;
   for (const g of grupos) n += await conciliarGrupo(g, g.sugestao.category, true);
@@ -1399,6 +1428,8 @@ document.addEventListener('submit', e => {
   const f = e.target.closest('form.concil'); if (!f) return;
   e.preventDefault(); const fd = new FormData(f);
   const g = (S.gruposConc || [])[+f.dataset.grupo]; if (!g) return;
+  const prevId = String(fd.get('prev') || '');
+  if (prevId) return safe(() => baixarPrevisto(g.itens[0], prevId, String(fd.get('cat') || '').trim()));
   const cat = String(fd.get('cat') || '').trim(); if (!cat || cat === '__nova') return toast('Escolha a categoria');
   safe(async () => {
     const n = await conciliarGrupo(g, cat, !!fd.get('lembrar'), fd.has('proj') ? fd.get('proj') : undefined);
