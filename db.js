@@ -64,6 +64,7 @@ class SupaDB {
     return this.ok(await this.c.from(table).insert(rows).select());
   }
   async update(table, id, patch) { this.ok(await this.c.from(table).update(patch).eq('id', id)); }
+  async updateMany(table, ids, patch) { for (let i = 0; i < ids.length; i += 100) this.ok(await this.c.from(table).update(patch).in('id', ids.slice(i, i + 100))); }
   async remove(table, id) { this.ok(await this.c.from(table).delete().eq('id', id)); }
   async upsertRule(merchant_key, category) {
     this.ok(await this.c.from('rules').upsert({ household_id: this.hid, merchant_key, category }, { onConflict: 'household_id,merchant_key' }));
@@ -156,6 +157,7 @@ class LocalDB {
     this.s[table].push(...rows); this.save(); return structuredClone(rows);
   }
   async update(table, id, patch) { const r = this.s[table].find(x => x.id === id); if (r) Object.assign(r, patch); this.save(); }
+  async updateMany(table, ids, patch) { const set = new Set(ids); for (const r of this.s[table]) if (set.has(r.id)) Object.assign(r, patch); this.save(); }
   async remove(table, id) { this.s[table] = this.s[table].filter(x => x.id !== id); this.save(); }
   async upsertRule(merchant_key, category) {
     const r = this.s.rules.find(x => x.merchant_key === merchant_key);

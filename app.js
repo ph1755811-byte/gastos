@@ -3,7 +3,7 @@ import * as L from './logic.js';
 import { seedDemo } from './demo.js';
 import { iconeTx, iconeConta, iconeCategoria } from './icones.js';
 
-const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas' };
+const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas', concFiltro: 'todos', concRecolhido: !!localStorage.getItem('conc-recolhido'), concAbertos: new Set() };
 let db;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -435,21 +435,49 @@ function ligarExtrato() {
   $('#facc2').addEventListener('change', e => { S.fAcc = e.target.value; render(); });
 }
 
+// contexto do assistente conciliador (regras, histórico, categorias e nomes da família)
+function ctxConciliador() {
+  const pessoas = S.members.flatMap(m => { const n = String(m.name || '').trim(); return n ? [n, n.split(/\s+/)[0]] : []; });
+  return { rules: new Map(S.rules.map(r => [r.merchant_key, r.category])), historico: L.historicoCategorias(S.transactions),
+    categorias: [...catNomes('gasto'), ...catNomes('receita')], pessoas };
+}
+const FONTE_SUG = { regra: 'regra aprendida', 'histórico': 'como vocês já classificaram', 'movimentação': 'movimentação entre contas', loja: 'pelo nome da loja', tipo: 'pelo tipo de entrada' };
 function viewConciliar() {
   const today = L.todayISO();
   const tx = (S.scope === 'casa' ? S.transactions : scopeTx());
   const pend = tx.filter(t => t.status === 'a_conciliar').sort((a, b) => b.date.localeCompare(a.date));
   const venc = tx.filter(t => t.status === 'previsto' && t.date < today).sort((a, b) => a.date.localeCompare(b.date));
-  return `<section class="card"><h3>Para conciliar (${pend.length})</h3>
-    <p class="muted small">Escolha a categoria. Marcando "lembrar", as próximas compras no mesmo lugar são conciliadas sozinhas.</p>
-    ${pend.map(t => { const a = accById(t.account_id) || {}; const key = t.merchant_key || L.merchantKey(t.description); return `
-    <form class="concil" data-id="${t.id}">
-      <div class="row"><div class="lead">${iconeTx(t, a)}<div><strong>${esc(t.description)}</strong><small>${L.fmtDate(t.date)} · ${esc(a.name || '')} · ${esc(memberName(a.owner_id))}</small></div></div><b class="${t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</b></div>
-      <div class="row">${catSelect({ value: t.category || ruleCat(key) || '', tipo: t.amount > 0 ? 'receita' : 'gasto', required: true, vazio: 'Escolha a categoria' })}
-      <button class="primary small">Conciliar</button></div>
-      ${S.projects.length ? `<div class="row"><select name="proj">${projOptions(t.project_id)}</select></div>` : ''}
-      ${key ? `<label class="check"><input type="checkbox" name="lembrar" checked> Lembrar para "${esc(key)}"</label>` : ''}
-    </form>`; }).join('') || '<p class="muted">Tudo conciliado.</p>'}</section>
+  const grupos = L.gruposConciliar(pend, ctxConciliador());
+  S.gruposConc = grupos;
+  const comSug = grupos.filter(g => g.sugestao), qtdSug = comSug.reduce((n, g) => n + g.itens.length, 0);
+  const grupo = (g, i) => {
+    const t0 = g.itens[0], a = accById(t0.account_id) || {}, n = g.itens.length;
+    const datas = n > 1 ? `${L.fmtDate(g.itens.at(-1).date)} a ${L.fmtDate(t0.date)}` : L.fmtDate(t0.date);
+    const fechado = S.concRecolhido && !S.concAbertos.has(g.key + Math.sign(g.total));
+    return `<form class="concil${fechado ? ' fechado' : ''}" data-grupo="${i}">
+      <div class="row cab" data-action="conc-abre" data-v="${esc(g.key + Math.sign(g.total))}"><div class="lead">${iconeTx({ ...t0, category: g.sugestao?.category || t0.category }, a)}<div><strong>${esc(t0.description)}</strong>
+        <small>${n > 1 ? `<b>${n} lançamentos</b> · ` : ''}${datas} · ${esc(a.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(a.owner_id)) : ''}</small></div></div>
+        <b class="${g.total < 0 ? 'neg' : 'pos'}">${money(g.total)}${fechado ? `<small class="sug-mini">${g.sugestao ? esc(g.sugestao.category) : 'sem sugestão'}</small>` : ''}</b></div>
+      ${g.sugestao ? `<p class="sug">Sugestão: <b>${esc(g.sugestao.category)}</b> · ${FONTE_SUG[g.sugestao.fonte] || ''}</p>` : ''}
+      <div class="row">${catSelect({ value: g.sugestao?.category || t0.category || '', tipo: t0.amount > 0 ? 'receita' : 'gasto', required: true, vazio: 'Escolha a categoria' })}
+      <button class="primary small">${n > 1 ? `Conciliar ${n}` : 'Conciliar'}</button></div>
+      ${S.projects.length ? `<div class="row"><select name="proj">${projOptions(t0.project_id)}</select></div>` : ''}
+      ${g.key && !g.key.includes('-') ? `<label class="check"><input type="checkbox" name="lembrar" checked> Fazer sozinho nas próximas vezes</label>` : ''}
+      ${n > 1 ? `<details class="itens"><summary>ver os ${n}</summary><ul class="txlist">${g.itens.map(t => `<li class="tx" data-action="edit" data-id="${t.id}"><div class="tx-main"><strong>${esc(t.description)}</strong><small>${L.fmtDate(t.date)}</small></div><div class="amt ${t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</div></li>`).join('')}</ul></details>` : ''}
+    </form>`;
+  };
+  return `${pend.length ? `<section class="card assist-conc">
+      <div class="row"><h3>Assistente conciliador</h3><small class="muted">${pend.length} pendente${pend.length > 1 ? 's' : ''}</small></div>
+      ${qtdSug ? `<p class="small">Já sei a categoria de <b>${qtdSug} de ${pend.length}</b> lançamentos (${comSug.length} loja${comSug.length > 1 ? 's' : ''}). Confira abaixo e aceite tudo de uma vez — as próximas compras nesses lugares já chegam conciliadas.</p>
+        <button class="primary" data-action="conc-tudo">Aceitar ${qtdSug} sugest${qtdSug > 1 ? 'ões' : 'ão'}</button>`
+      : '<p class="small muted">Não reconheci estes lançamentos. Escolha a categoria de cada loja uma vez e o app aprende.</p>'}
+      ${grupos.length < pend.length ? `<p class="small muted">Agrupei ${pend.length} lançamentos em ${grupos.length} lojas/pessoas para você classificar menos.</p>` : ''}
+    </section>` : ''}
+  <section class="card"><div class="row"><h3>Para conciliar</h3>${grupos.length ? `<button class="small ghost" data-action="conc-recolher">${S.concRecolhido ? 'Expandir tudo' : 'Recolher tudo'}</button>` : ''}</div>
+    ${grupos.length ? `<div class="chips">${[['todos', `Todos (${grupos.length})`], ['com', `Com sugestão (${comSug.length})`], ['sem', `Sem sugestão (${grupos.length - comSug.length})`]]
+      .map(([k, t]) => `<button class="${S.concFiltro === k ? 'on' : ''}" data-action="conc-filtro" data-v="${k}">${t}</button>`).join('')}</div>` : ''}
+    ${grupos.map((g, i) => S.concFiltro === 'com' && !g.sugestao || S.concFiltro === 'sem' && g.sugestao ? '' : grupo(g, i)).join('')
+      || (grupos.length ? '<p class="muted small">Nada neste filtro.</p>' : '<p class="muted">Tudo conciliado.</p>')}</section>
   ${venc.length ? `<section class="card"><h3>Previstos que já venceram</h3><p class="muted small">Confirme se foram pagos/recebidos, ou ajuste o valor.</p><ul class="txlist">${venc.map(t => txRow(t, `<div class="row end"><button class="small" data-action="edit" data-id="${t.id}">Ajustar</button><button class="primary small" data-action="confirm" data-id="${t.id}">Confirmar</button></div>`)).join('')}</ul></section>` : ''}`;
 }
 
@@ -1279,18 +1307,23 @@ function importForm() {
 }
 
 // ================================================================ ações
-async function conciliar(id, category, lembrar, project_id) {
-  const t = S.transactions.find(x => x.id === id);
-  await db.update('transactions', id, { category, status: 'conciliado', ...(project_id !== undefined ? { project_id: project_id || null } : {}) });
-  if (lembrar) {
-    const key = t.merchant_key || L.merchantKey(t.description);
-    if (key) {
-      await db.upsertRule(key, category);
-      const outros = S.transactions.filter(o => o.id !== id && o.status === 'a_conciliar' && (o.merchant_key || L.merchantKey(o.description)) === key);
-      for (const o of outros) await db.update('transactions', o.id, { category, status: 'conciliado' });
-      if (outros.length) toast(`+${outros.length} outro(s) de "${key}" conciliado(s) automaticamente`);
-    }
+async function conciliarGrupo(g, category, lembrar, project_id) {
+  const ids = g.itens.map(t => t.id);
+  await db.updateMany('transactions', ids, { category, status: 'conciliado', ...(project_id !== undefined ? { project_id: project_id || null } : {}) });
+  let extra = 0;
+  if (lembrar && g.key && !g.key.includes('-')) {
+    await db.upsertRule(g.key, category);
+    const outros = S.transactions.filter(o => !ids.includes(o.id) && o.status === 'a_conciliar' && (o.merchant_key || L.merchantKey(o.description)) === g.key && Math.sign(o.amount) === Math.sign(g.total));
+    if (outros.length) { await db.updateMany('transactions', outros.map(o => o.id), { category, status: 'conciliado' }); extra = outros.length; }
   }
+  return ids.length + extra;
+}
+async function conciliarTudo() {
+  const grupos = (S.gruposConc || []).filter(g => g.sugestao);
+  if (!grupos.length) return;
+  let n = 0;
+  for (const g of grupos) n += await conciliarGrupo(g, g.sugestao.category, true);
+  toast(`${n} lançamento${n > 1 ? 's' : ''} conciliado${n > 1 ? 's' : ''} e ${grupos.length} regra${grupos.length > 1 ? 's' : ''} aprendida${grupos.length > 1 ? 's' : ''}`, 5000);
   await reload(); render();
 }
 
@@ -1349,6 +1382,10 @@ function onClick(e) {
     case 'rec-edit': recForm(S.recurring.find(r => r.id === id)); break;
     case 'pay': payForm(accById(el.dataset.card), v); break;
     case 'import': importForm(); break;
+    case 'conc-tudo': go(conciliarTudo); break;
+    case 'conc-filtro': S.concFiltro = v; render(); break;
+    case 'conc-recolher': S.concRecolhido = !S.concRecolhido; S.concAbertos.clear(); localStorage.setItem('conc-recolhido', S.concRecolhido ? '1' : ''); render(); break;
+    case 'conc-abre': if (!S.concRecolhido) break; S.concAbertos.has(v) ? S.concAbertos.delete(v) : S.concAbertos.add(v); render(); break;
     case 'rule-del': go(async () => { await db.remove('rules', id); await reload(); render(); }); break;
     case 'copy': navigator.clipboard?.writeText(v).then(() => toast('Copiado!')); break;
     case 'new-token': go(async () => { if (!await ask('Gerar um novo código? O Atalho antigo para de funcionar até você trocar o código nele.')) return; S.me.ingest_token = await db.regenerateToken(); render(); }); break;
@@ -1361,7 +1398,12 @@ function onClick(e) {
 document.addEventListener('submit', e => {
   const f = e.target.closest('form.concil'); if (!f) return;
   e.preventDefault(); const fd = new FormData(f);
-  safe(() => conciliar(f.dataset.id, fd.get('cat').trim(), !!fd.get('lembrar'), fd.has('proj') ? fd.get('proj') : undefined));
+  const g = (S.gruposConc || [])[+f.dataset.grupo]; if (!g) return;
+  const cat = String(fd.get('cat') || '').trim(); if (!cat || cat === '__nova') return toast('Escolha a categoria');
+  safe(async () => {
+    const n = await conciliarGrupo(g, cat, !!fd.get('lembrar'), fd.has('proj') ? fd.get('proj') : undefined);
+    toast(`${n} conciliado${n > 1 ? 's' : ''} como ${cat}`); await reload(); render();
+  });
 });
 document.addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 

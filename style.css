@@ -283,3 +283,17 @@ h3.lead { gap: .55rem; }
 .ico.sigla { background: var(--m); color: var(--mt); } .ico.sigla svg { display: none; }
 .ico.sigla::after { content: attr(data-s); font-size: .74rem; font-weight: 700; letter-spacing: -.02em; }
 .ico.sm.sigla::after { font-size: .64rem; }
+
+/* assistente conciliador */
+.assist-conc { border-color: rgba(124, 196, 255, .28); }
+.assist-conc .primary { width: 100%; margin-top: .35rem; }
+.concil .sug { margin: .45rem 0 0; font-size: .8rem; color: var(--accent-2); }
+.concil details.itens { margin-top: .5rem; } .concil details.itens summary { font-size: .8rem; color: var(--muted); cursor: pointer; }
+.concil details.itens .tx { padding: .45rem 0; }
+.concil .cab { cursor: default; }
+.concil.fechado { padding: .55rem 0; }
+.concil.fechado .cab { cursor: pointer; }
+.concil.fechado > :not(.cab) { display: none; }
+.concil.fechado .cab small { display: block; }
+.sug-mini { display: block; font-size: .7rem; font-weight: 500; color: var(--accent-2); text-align: right; }
+.card > .chips { margin: .2rem 0 .4rem; }
