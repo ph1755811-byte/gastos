@@ -413,7 +413,8 @@ function viewInicio() {
     ${atual ? `<div class="card kpi"><small>Previsto fim do mês</small><b class="${previsto < 0 ? 'neg' : ''}">${money(previsto)}</b><small>saldo hoje ${money(saldo)}</small></div>`
       : `<div class="card kpi"><small>Saldo em conta hoje</small><b class="${saldo < 0 ? 'neg' : ''}">${money(saldo)}</b></div>`}
   </section>
-  <section class="card" data-dobra="categorias"><h3>Gastos de ${nomeMes} por categoria</h3>
+  <section class="card" data-dobra="categorias"><div class="row"><h3>Gastos de ${nomeMes} por categoria</h3>
+    <div class="mes-mini"><button data-action="inicio-mes" data-v="-1" data-fica="1" aria-label="Mês anterior">‹</button><button data-action="inicio-mes" data-v="1" data-fica="1" aria-label="Próximo mês" ${atual ? 'disabled' : ''}>›</button></div></div>
     ${cats.length ? `<p class="small muted">Toque numa categoria para ver os lançamentos. ▲▼ comparam com o mês anterior.</p>` : ''}
     ${cats.map(([c, v]) => { const a = antCat[c] || 0; return `<div class="bar" data-action="cat-mes" data-v="${esc(c)}"><span class="lead">${iconeCategoria(c === 'Sem categoria' ? '' : c, true)}<span>${esc(c)}</span></span><i style="width:${Math.max(3, v / maxCat * 100)}%"></i><b>${money(v)} <small class="${a ? (v > a ? 'neg' : 'pos') : 'muted'}">${a ? (v > a ? '▲' : '▼') : 'novo'}</small></b></div>`; }).join('') || `<p class="muted">Sem gastos em ${nomeMes}.</p>`}</section>
   ${metasCard(sel)}
@@ -1525,7 +1526,7 @@ function onClick(e) {
       for (const d of lista) await juntarCategoria(d.de, d.para);
       toast(`${lista.length} categoria${lista.length > 1 ? 's' : ''} juntada${lista.length > 1 ? 's' : ''}`); await reload(); categoriasModal();
     }); break;
-    case 'inicio-mes': { const hoje = L.monthKey(L.todayISO()); S.inicioMes = +v === 0 ? hoje : L.addMonthKey(S.inicioMes || hoje, +v); if (S.inicioMes > hoje) S.inicioMes = hoje; render(); scrollTo(0, 0); break; }
+    case 'inicio-mes': { const hoje = L.monthKey(L.todayISO()); S.inicioMes = +v === 0 ? hoje : L.addMonthKey(S.inicioMes || hoje, +v); if (S.inicioMes > hoje) S.inicioMes = hoje; render(); const c = el.dataset.fica && $('[data-dobra="categorias"]'); c ? scrollTo(0, c.getBoundingClientRect().top + scrollY - ($('header')?.offsetHeight || 60) - 8) : scrollTo(0, 0); break; }
     case 'cat-mes': S.view = 'lancamentos'; S.month = S.inicioMes || L.monthKey(L.todayISO()); S.busca = ''; S.fAcc = ''; S.fCat = v === 'Sem categoria' ? '__sem' : v; render(); scrollTo(0, 0); break;
     case 'olho': S.ocultar = !S.ocultar; localStorage.setItem('ocultar-valores', S.ocultar ? '1' : ''); el.innerHTML = svg(OLHO[S.ocultar ? 1 : 0]); render(); break;
     case 'dobra': { const sec = el.closest('section'); const f = !sec.classList.contains('fechada'); sec.classList.toggle('fechada', f); f ? DOBRAS.add(v) : DOBRAS.delete(v); localStorage.setItem('inicio-fechados', JSON.stringify([...DOBRAS])); break; }

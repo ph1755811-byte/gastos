@@ -331,3 +331,6 @@ input[type=month]::-webkit-calendar-picker-indicator { filter: invert(.7); opaci
 .parc-nota { margin: -.35rem 0 .8rem; }
 .dup-fixo .par { border-top: 1px solid var(--line, #22304a); padding: .5rem 0; }
 .dup-fixo .par .txlist, .dup-fixo .par > .tx { list-style: none; }
+.mes-mini { display: flex; gap: .3rem; flex: none; }
+.mes-mini button { width: 2rem; height: 2rem; padding: 0; border-radius: .55rem; background: var(--card-2); color: var(--ink); border: 1px solid var(--line-2); font-size: 1.1rem; line-height: 1; }
+.mes-mini button:disabled { opacity: .35; }
