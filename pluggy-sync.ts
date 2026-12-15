@@ -216,8 +216,10 @@ async function sincronizarPessoa(sql, link) {
     }
     // saldo da conta = saldo real do banco
     if (pa.type === 'BANK' && pa.balance != null && !Number.isNaN(Number(pa.balance))) {
-      const [{ soma }] = await sql`select coalesce(sum(amount), 0)::float8 as soma from transactions where account_id = ${appId} and status <> 'previsto'`;
-      await sql`update accounts set initial_balance = ${round2(Number(pa.balance) - soma)} where id = ${appId}`;
+      // o saldo do banco já contém tudo até agora: guarda o momento e desconta só o que tem data futura
+      const [{ soma }] = await sql`select coalesce(sum(amount), 0)::float8 as soma from transactions
+        where account_id = ${appId} and status <> 'previsto' and date > (now() at time zone 'America/Sao_Paulo')::date`;
+      await sql`update accounts set initial_balance = ${round2(Number(pa.balance) - soma)}, balance_at = now() where id = ${appId}`;
     }
   }
 

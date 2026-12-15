@@ -33,6 +33,22 @@ export function parseISO(iso) { const [y, m, d] = iso.slice(0, 10).split('-').ma
 export const daysInMonth = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 export function todayISO(now = new Date()) { return toISO(now.getFullYear(), now.getMonth() + 1, now.getDate()); }
 export const monthKey = iso => iso.slice(0, 7);
+
+// Saldo da conta: o "saldo atual" informado (ou vindo do banco) já inclui tudo o que
+// aconteceu até aquele momento (balance_at). Só entra o que é posterior a ele:
+// data depois do dia de referência, ou do mesmo dia mas lançado depois.
+export function countsInBalance(a, t) {
+  if (t.account_id !== a.id || t.status === 'previsto') return false;
+  if (!a.balance_at) return true;
+  const ref = Date.parse(a.balance_at), dia = todayISO(new Date(ref));
+  if (t.date !== dia) return t.date > dia;
+  return !t.created_at || Date.parse(t.created_at) > ref;
+}
+export function accountBalance(a, txs) {
+  let s = Number(a.initial_balance) || 0;
+  for (const t of txs) if (countsInBalance(a, t)) s += Number(t.amount);
+  return Math.round(s * 100) / 100;
+}
 export function addMonthKey(mk, n) {
   let [y, m] = mk.split('-').map(Number);
   m += n; while (m > 12) { m -= 12; y++; } while (m < 1) { m += 12; y--; }

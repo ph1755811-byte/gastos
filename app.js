@@ -33,7 +33,7 @@ async function safe(fn) {
   }
 }
 function sessaoPerdida() {
-  document.body.innerHTML = `<div class="center card login"><img src="icon-192.png" class="logo" alt="">
+  document.body.innerHTML = `<div class="center card login"><img src="icons/icon-192.png" class="logo" alt="">
     <h2>Entre de novo</h2>
     <p>${NAV_INTERNO ? 'Você abriu o app dentro de outro aplicativo (Google, Gmail, WhatsApp…), que não guarda o login.' : 'Seu login não foi encontrado neste navegador.'}</p>
     <p><b>Abra o app pelo Safari</b> (ou pelo ícone na tela de início) e entre com seu e-mail e senha. Sua conta já está criada.</p>
@@ -45,7 +45,7 @@ async function boot() {
   try {
     // link de confirmação aberto dentro do Google/Gmail/WhatsApp: confirma e orienta a abrir no Safari
     if (NAV_INTERNO && /access_token|type=signup/.test(location.hash)) {
-      document.body.innerHTML = `<div class="center card login"><img src="icon-192.png" class="logo" alt="">
+      document.body.innerHTML = `<div class="center card login"><img src="icons/icon-192.png" class="logo" alt="">
         <h2>E-mail confirmado ✅</h2><p>Agora abra o app pelo <b>Safari</b> (ou pelo ícone na tela de início) e entre com seu e-mail e senha.</p>
         <p class="small muted">${esc(location.origin + location.pathname)}</p></div>`;
       return;
@@ -81,7 +81,7 @@ async function ensureRecurring() {
 // ================================================================ login
 function renderLogin() {
   document.body.innerHTML = `<div class="center card login">
-    <img src="icon-192.png" class="logo" alt="">
+    <img src="icons/icon-192.png" class="logo" alt="">
     <h1>Gastos da Família</h1>
     <form id="f">
       <label>E-mail<input name="email" type="email" required autocomplete="email"></label>
@@ -105,7 +105,7 @@ function renderLogin() {
 }
 function renderOnboarding() {
   document.body.innerHTML = `<div class="center card login">
-    <img src="icon-192.png" class="logo" alt="">
+    <img src="icons/icon-192.png" class="logo" alt="">
     <h2>Bem-vindo(a)!</h2>
     <form id="f">
       <label>Seu nome<input name="nome" required></label>
@@ -151,7 +151,7 @@ const TABS = [['inicio', '🏠', 'Início'], ['lancamentos', '📋', 'Extrato'],
 function renderShell() {
   document.body.innerHTML = `
   <header class="top">
-    <div class="brand"><img src="icon-192.png" alt=""><span>${esc(S.household.name)}</span>${isDemo ? '<em class="tag">demo</em>' : ''}</div>
+    <div class="brand"><img src="icons/icon-192.png" alt=""><span>${esc(S.household.name)}</span>${isDemo ? '<em class="tag">demo</em>' : ''}</div>
     <div class="seg" id="scope"><button data-action="scope" data-v="minhas">Minhas</button><button data-action="scope" data-v="casa">Da casa</button></div>
   </header>
   <main id="view"></main>
@@ -171,7 +171,7 @@ const ownerOf = t => accById(t.account_id)?.owner_id;
 const scopeAccounts = () => S.accounts.filter(a => !a.archived && (S.scope === 'casa' || a.owner_id === me()));
 const scopeIds = () => new Set(scopeAccounts().map(a => a.id));
 const scopeTx = () => { const ids = scopeIds(); return S.transactions.filter(t => ids.has(t.account_id)); };
-const balance = a => L.round2(a.initial_balance + sum(S.transactions.filter(t => t.account_id === a.id && t.status !== 'previsto').map(t => t.amount)));
+const balance = a => L.accountBalance(a, S.transactions);
 const ruleCat = key => (S.rules.find(r => r.merchant_key === key) || {}).category || null;
 const myAccounts = () => S.accounts.filter(a => !a.archived && a.owner_id === me());
 const projName = id => (S.projects.find(p => p.id === id) || {}).name;
@@ -258,7 +258,7 @@ function notifyAlerts() {
   if (!novos.length) return;
   try { localStorage.setItem('alertas-vistos', JSON.stringify([...seen, ...novos.map(a => L.todayISO() + a.texto)].slice(-200))); } catch {}
   if ('Notification' in window && Notification.permission === 'granted') {
-    navigator.serviceWorker?.ready.then(r => r.showNotification('⚠️ Pico de gastos', { body: novos[0].texto, icon: 'icon-192.png', tag: 'pico' }))
+    navigator.serviceWorker?.ready.then(r => r.showNotification('⚠️ Pico de gastos', { body: novos[0].texto, icon: 'icons/icon-192.png', tag: 'pico' }))
       .catch(() => {});
   }
 }
@@ -345,7 +345,7 @@ function viewInicio() {
     <div class="card kpi"><small>Entradas no mês</small><b class="pos">${money(entradas)}</b></div>
   </section>
   ${pend ? `<button class="card banner" data-action="tab" data-v="conciliar">✅ ${pend} lançamento${pend > 1 ? 's' : ''} para conciliar →</button>` : ''}
-  <section class="card"><h3>Contas</h3><ul class="list">${contas.map(a => `<li><span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span><b class="${balance(a) < 0 ? 'neg' : ''}">${money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma conta</li>'}</ul></section>
+  <section class="card"><h3>Contas</h3><ul class="list">${contas.map(a => `<li data-action="account-edit" data-id="${a.id}"><span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span><b class="${balance(a) < 0 ? 'neg' : ''}">${money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma conta</li>'}</ul></section>
   <section class="card"><h3>Faturas</h3><ul class="list">${cards.map(c => { const i = invoices(c).find(x => x.status === 'aberta') || invoices(c).at(-1); return `<li data-action="agenda" data-v="cartoes"><span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}<br><small>aberta · vence ${L.fmtDate(i.dueDate)}</small></span><b>${money(i.total)}</b></li>`; }).join('') || '<li class="muted">Nenhum cartão</li>'}</ul></section>
   ${obrasResumo()}
   <section class="card"><div class="row"><h3>Próximos vencimentos e recebimentos</h3><button class="small ghost" data-action="agenda" data-v="pagar">ver agenda</button></div><ul class="list">${proximos.map(p => `<li><span>${L.fmtDate(p.date)} · ${esc(p.txt)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(p.who))}</small>` : ''}</span><b class="${p.v < 0 ? 'neg' : 'pos'}">${money(p.v)}</b></li>`).join('') || '<li class="muted">Nada nos próximos dias</li>'}</ul></section>
@@ -945,7 +945,8 @@ function accountForm(a = {}) {
     <div class="seg wide"><label><input type="radio" name="kind" value="conta" ${a.kind !== 'cartao' ? 'checked' : ''}>🏦 Conta</label><label><input type="radio" name="kind" value="cartao" ${a.kind === 'cartao' ? 'checked' : ''}>💳 Cartão de crédito</label></div>
     <label>Nome<input name="name" required value="${esc(a.name || '')}" placeholder="Ex.: Nubank conta, Nubank cartão"></label>
     <label>Dono(a)<select name="owner">${S.members.map(m => `<option value="${m.id}" ${(a.owner_id || me()) === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
-    <label class="kconta">Saldo atual (como aparece no banco)<input name="saldo" inputmode="decimal" value="${a.id ? String(balance(a)).replace('.', ',') : ''}" placeholder="0,00"></label>
+    <label class="kconta">Saldo atual (como aparece no banco agora)<input name="saldo" inputmode="decimal" value="${a.id ? String(balance(a)).replace('.', ',') : ''}" placeholder="0,00"></label>
+    <p class="small muted kconta">O saldo digitado já inclui tudo o que aconteceu até agora: lançamentos de datas anteriores (salário já recebido, pagamentos já feitos) não mexem mais nele. Se o saldo do app ficar diferente do banco, é só corrigir aqui.${a.balance_at ? ` Saldo de referência informado em ${L.fmtDate(L.todayISO(new Date(a.balance_at)))}.` : ''}</p>
     <div class="grid2 kcartao"><label>Dia de fechamento<input name="closing" type="number" min="1" max="31" value="${a.closing_day || ''}"></label>
     <label>Dia de vencimento<input name="due" type="number" min="1" max="31" value="${a.due_day || ''}"></label></div>
     <label>Nome do cartão na Carteira do iPhone<input name="wallet" value="${esc(a.wallet_name || '')}" placeholder="Ex.: Nubank"></label>
@@ -959,9 +960,15 @@ function accountForm(a = {}) {
       row.closing_day = parseInt(fd.closing, 10); row.due_day = parseInt(fd.due, 10);
       if (!row.closing_day || !row.due_day) throw new Error('Informe os dias de fechamento e vencimento.');
     } else {
-      const alvo = L.parseMoney(fd.saldo || '0');
-      const mov = a.id ? sum(S.transactions.filter(t => t.account_id === a.id && t.status !== 'previsto').map(t => t.amount)) : 0;
-      row.initial_balance = L.round2(alvo - mov);
+      const alvo = L.round2(L.parseMoney(fd.saldo || '0'));
+      if (novo || a.kind !== 'conta' || Math.abs(alvo - balance(a)) > 0.004) {
+        // o saldo digitado vale "agora": tudo o que já foi lançado até aqui está dentro dele;
+        // só lançamentos com data futura (já baixados) ficam de fora
+        const agora = new Date().toISOString(), hoje = L.todayISO();
+        const futuros = novo ? 0 : sum(S.transactions.filter(t => t.account_id === a.id && t.status !== 'previsto' && t.date > hoje).map(t => t.amount));
+        row.initial_balance = L.round2(alvo - futuros);
+        row.balance_at = agora;
+      }
     }
     if (novo) await db.insert('accounts', row); else await db.update('accounts', a.id, row);
   });

@@ -78,6 +78,9 @@ create table if not exists transactions (
   created_at timestamptz not null default now(),
   unique (recurring_id, ref_month)
 );
+-- momento do "saldo atual" informado: lançamentos anteriores já estão dentro dele
+alter table accounts add column if not exists balance_at timestamptz;
+update accounts set balance_at = created_at where balance_at is null;
 alter table transactions add column if not exists project_id uuid references projects(id) on delete set null;
 create unique index if not exists transactions_external on transactions(account_id, external_id) where external_id is not null;
 create index if not exists transactions_household_date on transactions(household_id, date);
