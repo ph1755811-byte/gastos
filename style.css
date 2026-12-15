@@ -1,21 +1,21 @@
 /* =====================================================================
-   Gastos da Família — tema escuro azul
+   Gastos da Família — tema escuro grafite
    ===================================================================== */
 :root {
   color-scheme: dark;
-  --bg: #080d16;          /* fundo */
-  --card: #101827;        /* superfícies */
-  --card-2: #182236;      /* campos, itens elevados */
-  --ink: #e7edf5;         /* texto */
-  --muted: #8492aa;       /* texto secundário */
-  --faint: #6f7d95;
-  --line: rgba(148, 166, 194, .13);
-  --line-2: rgba(148, 166, 194, .22);
-  --brand: #080d16;
-  --accent: #7cc4ff;      /* azul celeste */
-  --on-accent: #04203a;   /* texto sobre o azul */
-  --accent-2: #8fceff;
-  --accent-bg: rgba(124, 196, 255, .14);
+  --bg: #1f1e1d;          /* fundo */
+  --card: #262624;        /* superfícies */
+  --card-2: #30302e;      /* campos, itens elevados */
+  --ink: #ececea;         /* texto */
+  --muted: #a3a19b;       /* texto secundário */
+  --faint: #85837d;
+  --line: rgba(255, 255, 255, .08);
+  --line-2: rgba(255, 255, 255, .14);
+  --brand: #1f1e1d;
+  --accent: #163a6b;      /* azul escuro */
+  --on-accent: #ffffff;   /* texto sobre o azul */
+  --accent-2: #6b9fe0;
+  --accent-bg: rgba(22, 58, 107, .4);
   --pos: #3fcf8e; --neg: #ff7b72; --warn: #f2b45a;
   --radius: 14px;
   --safe-b: env(safe-area-inset-bottom); --safe-t: env(safe-area-inset-top);
@@ -90,7 +90,7 @@ form > button.ghost { min-height: 44px; }
 .top {
   position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: .5rem;
   padding: calc(.65rem + var(--safe-t)) 1rem .65rem;
-  background: rgba(8, 13, 22, .82); -webkit-backdrop-filter: saturate(160%) blur(16px); backdrop-filter: saturate(160%) blur(16px);
+  background: rgba(31, 30, 29, .85); -webkit-backdrop-filter: saturate(160%) blur(16px); backdrop-filter: saturate(160%) blur(16px);
   border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: .6rem; font-weight: 600; font-size: 1rem; min-width: 0; }
@@ -206,7 +206,7 @@ h3.sub { margin: 1.1rem 0 .3rem; font-size: .78rem; font-weight: 600; color: var
 /* ---------------------------------------------------------- barra de abas */
 .tabs {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 6; display: flex;
-  background: rgba(10, 16, 27, .9); -webkit-backdrop-filter: saturate(160%) blur(18px); backdrop-filter: saturate(160%) blur(18px);
+  background: rgba(31, 30, 29, .92); -webkit-backdrop-filter: saturate(160%) blur(18px); backdrop-filter: saturate(160%) blur(18px);
   border-top: 1px solid var(--line); padding: .3rem .2rem calc(.25rem + var(--safe-b));
 }
 .tabs button {
@@ -215,7 +215,7 @@ h3.sub { margin: 1.1rem 0 .3rem; font-size: .78rem; font-weight: 600; color: var
 }
 .tabs button svg { width: 23px; height: 23px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .tabs button > svg { box-sizing: content-box; padding: 3px 16px; border-radius: 999px; transition: background .18s, color .18s; }
-.tabs button.on { color: var(--accent); font-weight: 600; }
+.tabs button.on { color: var(--accent-2); font-weight: 600; }
 .tabs button.on > svg { background: var(--accent); stroke: var(--on-accent); }
 .badge { position: absolute; top: 0; left: 50%; transform: translateX(14px); background: var(--neg); color: #fff; font-size: .62rem; font-weight: 600; border-radius: 999px; padding: 0 .32rem; min-width: 1.05rem; line-height: 1.05rem; }
 .badge:empty { display: none; }
@@ -240,7 +240,7 @@ h3.sub { margin: 1.1rem 0 .3rem; font-size: .78rem; font-weight: 600; color: var
 .x { position: absolute; right: .8rem; top: .9rem; width: 32px; height: 32px; min-height: 0; border: 0; border-radius: 50%; background: var(--card-2); font-size: 1.2rem; line-height: 1; padding: 0; color: var(--muted); }
 .toast {
   position: fixed; left: 50%; bottom: calc(150px + var(--safe-b)); transform: translateX(-50%) translateY(20px);
-  background: #1d2b42; border: 1px solid var(--line-2); color: var(--ink); padding: .7rem 1rem; border-radius: 12px;
+  background: #3a3936; border: 1px solid var(--line-2); color: var(--ink); padding: .7rem 1rem; border-radius: 12px;
   opacity: 0; transition: .25s; z-index: 20; max-width: 90vw; pointer-events: none; font-size: .88rem; box-shadow: 0 10px 30px rgba(0,0,0,.4);
 }
 .toast.show { opacity: 1; transform: translateX(-50%); }
@@ -285,7 +285,7 @@ h3.lead { gap: .55rem; }
 .ico.sm.sigla::after { font-size: .64rem; }
 
 /* assistente conciliador */
-.assist-conc { border-color: rgba(124, 196, 255, .28); }
+.assist-conc { border-color: rgba(22, 58, 107, .9); }
 .assist-conc .primary { width: 100%; margin-top: .35rem; }
 .concil .sug { margin: .45rem 0 0; font-size: .8rem; color: var(--accent-2); }
 .concil details.itens { margin-top: .5rem; } .concil details.itens summary { font-size: .8rem; color: var(--muted); cursor: pointer; }
