@@ -278,6 +278,7 @@ create or replace function ingest_purchase(
 language plpgsql security definer set search_path = public as $$
 declare
   m members; acc accounts; prev transactions; v text; amt numeric; k text; cat text; tx_id uuid; alerta text;
+  meta numeric; gasto_cat numeric; meta_txt text;
   d date := coalesce(p_date, (now() at time zone 'America/Sao_Paulo')::date);
 begin
   select * into m from members where ingest_token = p_token;
@@ -323,11 +324,22 @@ begin
   end if;
 
   alerta := spending_alert(m.household_id, tx_id);
+  -- meta da categoria no mês (se houver)
+  if cat is not null and to_regclass('public.budgets') is not null then
+    execute 'select amount from budgets where household_id = $1 and category = $2' into meta using m.household_id, cat;
+    if meta is not null and meta > 0 then
+      select coalesce(-sum(amount), 0) into gasto_cat from transactions
+        where household_id = m.household_id and category = cat and status <> 'previsto'
+          and date_trunc('month', date) = date_trunc('month', d);
+      meta_txt := format('🎯 %s: R$ %s de R$ %s (%s%%)', cat, brl(gasto_cat), brl(meta), round(gasto_cat / meta * 100));
+    end if;
+  end if;
   return json_build_object(
     'ok', true, 'conta', acc.name, 'valor', amt,
     'categoria', coalesce(cat, 'a conciliar'),
-    'alerta', alerta,
-    'mensagem', coalesce('⚠️ ' || alerta, format('Lançado: R$ %s em %s (%s)', brl(abs(amt)), acc.name, coalesce(cat, 'a conciliar'))));
+    'alerta', alerta, 'meta', meta_txt,
+    'mensagem', coalesce('⚠️ ' || alerta, format('Lançado: R$ %s em %s (%s)', brl(abs(amt)), acc.name, coalesce(cat, 'a conciliar')))
+                || coalesce(E'\n' || meta_txt, ''));
 end $$;
 revoke execute on function ingest_purchase(text, text, text, text, text, date) from public;
 grant execute on function ingest_purchase(text, text, text, text, text, date) to anon, authenticated;
@@ -603,3 +615,21 @@ create policy members_upd on members for update using (
   or (household_id = my_household() and exists (select 1 from households h where h.id = household_id and h.admin_id = auth.uid())))
   with check (household_id = my_household());
 
+-- ---------------------------------------------------------------------
+-- Metas de orçamento por categoria (valor por mês, da casa)
+-- ---------------------------------------------------------------------
+create table if not exists budgets (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade,
+  category text not null,
+  amount numeric(14,2) not null check (amount >= 0),
+  created_at timestamptz not null default now(),
+  unique (household_id, category)
+);
+alter table budgets enable row level security;
+drop policy if exists budgets_all on budgets;
+create policy budgets_all on budgets for all using (household_id = my_household()) with check (household_id = my_household());
+grant select, insert, update, delete on budgets to authenticated;
+do $$ begin
+  alter publication supabase_realtime add table budgets;
+exception when duplicate_object then null; when undefined_object then null; end $$;
