@@ -759,8 +759,12 @@ export function pessoaDoPix(desc) {
  * Devolve { category, fonte } ou null. fonte: 'regra' | 'histórico' | 'movimentação' | 'loja' | 'tipo'
  */
 export function sugerirCategoria(t, ctx = {}) {
+  const r0 = sugerirCategoria0(t, ctx);
+  return r0 && ctx.categorias ? { ...r0, category: nomeNaCasa(r0.category, ctx.categorias) } : r0;
+}
+function sugerirCategoria0(t, ctx = {}) {
   const key = t.merchant_key || merchantKey(t.description);
-  const existe = c => c && (MOVIMENTACOES.includes(c) || !ctx.categorias || ctx.categorias.includes(c));
+  const existe = c => c && (MOVIMENTACOES.includes(c) || !ctx.categorias || ctx.categorias.includes(c) || ctx.categorias.includes(nomeNaCasa(c, ctx.categorias)));
   // padrão fixo da família: vale antes de regra e histórico
   const fixo = t.amount < 0 && !pessoaDoPix(t.description) ? categoriaFixa(t.description, ctx.categorias) : null;
   if (fixo) return { category: fixo, fonte: 'padrão' };
@@ -833,6 +837,12 @@ export function previstoProvavel(t, cands) {
 // ---------- categorias repetidas (singular x plural, maiúsculas, acentos) ----------
 const normCat = s => semAcento(s).replace(/\s+/g, ' ').trim();
 const plurais = n => [n + 's', n + 'es', n.replace(/l$/, 'is'), n.replace(/ao$/, 'oes'), n.replace(/m$/, 'ns'), n.replace(/ao$/, 'aes')];
+/** O nome que a casa usa: "Restaurante" vira "Restaurantes" se só existir o plural (e vice-versa). */
+export function nomeNaCasa(nome, categorias) {
+  if (!nome || !categorias || categorias.includes(nome)) return nome;
+  const n = normCat(nome);
+  return categorias.find(c => { const m = normCat(c); return m === n || plurais(n).includes(m) || plurais(m).includes(n); }) || nome;
+}
 /** Pares a juntar: { de, para } — sempre fica a do plural (ou, se iguais, a ativa/mais antiga). */
 export function categoriasDuplicadas(cats) {
   const out = [], usados = new Set();

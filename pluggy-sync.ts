@@ -76,7 +76,18 @@ export function categoriaFixa(desc, categorias) {
   if (!categorias || categorias.includes(alvo)) return alvo;
   return categorias.find((c) => apelidos.some((a) => semAcento(c).includes(a))) || null;
 }
+const normCat = (s) => semAcento(s).replace(/\s+/g, ' ').trim();
+const plurais = (n) => [n + 's', n + 'es', n.replace(/l$/, 'is'), n.replace(/ao$/, 'oes'), n.replace(/m$/, 'ns'), n.replace(/ao$/, 'aes')];
+/** O nome que a casa usa: "Restaurante" vira "Restaurantes" se só existir o plural (e vice-versa). */
+export function nomeNaCasa(nome, categorias) {
+  if (!nome || !categorias || categorias.includes(nome)) return nome;
+  const n = normCat(nome);
+  return categorias.find((c) => { const m = normCat(c); return m === n || plurais(n).includes(m) || plurais(m).includes(n); }) || nome;
+}
 export function categorizar(desc, pluggyCat, opType, rules, categorias = null, amount = -1) {
+  return nomeNaCasa(categorizar0(desc, pluggyCat, opType, rules, categorias, amount), categorias);
+}
+function categorizar0(desc, pluggyCat, opType, rules, categorias = null, amount = -1) {
   const k = merchantKey(desc);
   const fixo = amount < 0 ? categoriaFixa(desc, categorias) : null;
   if (fixo) return fixo;
