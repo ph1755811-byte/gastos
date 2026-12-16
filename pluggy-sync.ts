@@ -103,6 +103,11 @@ export function converter(t, tipoConta) {
   };
 }
 
+/** Só troca o saldo da conta se o dado do banco for mais novo que o saldo guardado. */
+export function deveAtualizarSaldo(balanceAt, ref) {
+  return !balanceAt || new Date(ref).getTime() > new Date(balanceAt).getTime();
+}
+
 const AGENDADOS = new Set(['fixo', 'agenda', 'orcamento']);
 /** Mesma regra do app: agendado (±7 dias, ±10%), agendado já baixado à mão (valor exato, ±10 dias), demais (valor exato, ±3 dias). */
 export function acharCorrespondente(inc, candidatos) {
@@ -201,7 +206,7 @@ async function sincronizarPessoa(sql, link) {
     } catch (e) { avisos.push(`Conexão ${String(itemId).slice(0, 8)}…: ${e.message}`); }
   }
 
-  const minhas = await sql`select id, name, kind from accounts where owner_id = ${link.member_id} and household_id = ${link.household_id} and not archived`;
+  const minhas = await sql`select id, name, kind, balance_at from accounts where owner_id = ${link.member_id} and household_id = ${link.household_id} and not archived`;
   const mapa = { ...(link.account_map || {}) };
   const ocupadas = new Set(Object.values(mapa));
   for (const pa of contasPluggy) {
@@ -237,10 +242,16 @@ async function sincronizarPessoa(sql, link) {
     }
     // saldo da conta = saldo real do banco
     if (pa.type === 'BANK' && pa.balance != null && !Number.isNaN(Number(pa.balance))) {
-      // o saldo do banco já contém tudo até agora: guarda o momento e desconta só o que tem data futura
-      const [{ soma }] = await sql`select coalesce(sum(amount), 0)::float8 as soma from transactions
-        where account_id = ${appId} and status <> 'previsto' and date > (now() at time zone 'America/Sao_Paulo')::date`;
-      await sql`update accounts set initial_balance = ${round2(Number(pa.balance) - soma)}, balance_at = now() where id = ${appId}`;
+      // o saldo do banco é do momento em que o Meu Pluggy leu o banco (não de agora): guarda esse momento,
+      // e não sobrescreve um saldo mais recente (ex.: corrigido à mão no app)
+      const ref = bancoEm ? new Date(bancoEm) : new Date();
+      const atual = minhas.find((a) => a.id === appId)?.balance_at;
+      if (deveAtualizarSaldo(atual, ref)) {
+        const dia = dataBR(ref.toISOString());
+        const [{ soma }] = await sql`select coalesce(sum(amount), 0)::float8 as soma from transactions
+          where account_id = ${appId} and status <> 'previsto' and date > ${dia}`;
+        await sql`update accounts set initial_balance = ${round2(Number(pa.balance) - soma)}, balance_at = ${ref} where id = ${appId}`;
+      }
     }
   }
 

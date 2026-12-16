@@ -69,6 +69,8 @@ export function countsInBalance(a, t) {
   if (!a.balance_at) return true;
   const ref = Date.parse(a.balance_at), dia = todayISO(new Date(ref));
   if (t.date !== dia) return t.date > dia;
+  // do mesmo dia: o que veio do banco (Open Finance) já está no saldo que o banco informou
+  if (String(t.external_id || '').startsWith('pluggy:')) return false;
   return !t.created_at || Date.parse(t.created_at) > ref;
 }
 export function accountBalance(a, txs) {
