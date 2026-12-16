@@ -936,8 +936,12 @@ async function carregarOF() {
   const contas = st.accounts || [];
   const quando = st.last_sync_at ? `última busca ${new Date(st.last_sync_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : 'ainda não sincronizado';
   const erro = st.last_status && (erroOF(st.last_status) || /^Erro|Conex[aã]o .*:/.test(st.last_status));
-  const resumo = (st.last_status || '').replace(/\s*—\s*escolha em Mais → Open Finance/, ' — escolha abaixo');
-  box.innerHTML = `<div class="of-status"><span class="of-dot ${erro ? 'erro' : ''}"></span><div><b>${erro ? 'Conectado, com erro na última busca' : 'Conectado'}</b><small>${quando}</small></div></div>
+  const bancoEm = (st.last_status || '').match(/Meu Pluggy atualizou o banco em ([^·]+)/)?.[1]?.trim();
+  const resumo = (st.last_status || '').replace(/\s*·?\s*Meu Pluggy atualizou o banco em [^·]+/, '').replace(/\s*·?\s*\d+ conta\(s\) do banco sem vínculo — escolha em Mais → Open Finance/, '');
+  const semVinc = contas.filter(c => !(st.account_map || {})[c.id]);
+  box.innerHTML = `<div class="of-status"><span class="of-dot ${erro ? 'erro' : ''}"></span><div><b>${erro ? 'Conectado, com erro na última busca' : 'Conectado'}</b><small>App buscou: ${quando.replace('última busca ', '')}</small>${bancoEm ? `<small>Dados do banco de: <b>${esc(bancoEm)}</b></small>` : ''}</div></div>
+    <p class="small muted">O Meu Pluggy busca no Nubank <b>1 vez por dia</b>, sozinho; o app pega o que ele trouxe a cada 6 horas. "Sincronizar agora" não força o banco: só busca o que o Meu Pluggy já tem.</p>
+    ${semVinc.length ? `<div class="card alert"><p class="small"><b>${semVinc.map(c => esc(c.name || 'Conta')).join(', ')}</b> ainda não ${semVinc.length > 1 ? 'estão ligadas' : 'está ligada'} a uma conta do app — ${semVinc.some(c => c.type === 'CREDIT') ? 'as compras no cartão de crédito não estão entrando' : 'os lançamentos dela não estão entrando'}. Escolha abaixo${semVinc.some(c => c.type === 'CREDIT') && !minhas.some(a => a.kind === 'cartao') ? ' (primeiro cadastre o cartão em <b>Contas e cartões</b>, no topo desta tela, como tipo Cartão)' : ''}.</p></div>` : ''}
     ${st.last_status ? (erro
       ? `<div class="card alert"><p class="small"><b>Não foi possível buscar as transações.</b> ${esc(erroOF(st.last_status) || st.last_status)}</p><p class="small muted">Detalhe técnico: ${esc(st.last_status)}</p></div>`
       : `<p class="small muted of-resumo">${esc(resumo)}</p>`) : ''}
@@ -981,7 +985,8 @@ async function sincronizarOF() {
   const res = (r.resultados || [])[0] || {};
   if (res.erro) { await reload(); render(); throw new Error(erroOF(res.erro) || res.erro); }
   if (res.avisos?.length && !res.contas) { await reload(); render(); throw new Error(erroOF(res.avisos.join(' ')) || res.avisos.join(' ')); }
-  toast(`Open Finance: ${res.novos || 0} novo(s), ${res.conciliados || 0} conciliado(s)${res.semVinculo ? ` · ${res.semVinculo} conta(s) sem vínculo` : ''}`, 5000);
+  const em = res.bancoEm ? new Date(res.bancoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+  toast(`Open Finance: ${res.novos || 0} novo(s), ${res.conciliados || 0} conciliado(s)${em ? ` · dados do banco de ${em}` : ''}${!res.novos && em ? ' (o Meu Pluggy ainda não trouxe nada mais novo)' : ''}${res.semVinculo ? ` · ${res.semVinculo} conta(s) sem vínculo` : ''}`, 8000);
   await reload(); await juntarFixosPrevistos(); render();
 }
 

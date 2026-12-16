@@ -188,9 +188,12 @@ async function sincronizarPessoa(sql, link) {
   const { apiKey } = await pluggy('/auth', null, { method: 'POST', body: JSON.stringify({ clientId: link.client_id, clientSecret: seg.decrypted_secret }) });
 
   const avisos = [], contasPluggy = [];
+  let bancoEm = null; // quando o Meu Pluggy buscou os dados no banco pela última vez
   for (const itemId of link.item_ids || []) {
     try {
       const item = await pluggy(`/items/${itemId}`, apiKey);
+      const em = item.lastUpdatedAt || item.updatedAt;
+      if (em && (!bancoEm || em > bancoEm)) bancoEm = em;
       if (item.status === 'LOGIN_ERROR' || item.error?.code === 'USER_AUTHORIZATION_EXPIRED')
         avisos.push('A autorização do Open Finance expirou: renove em dashboard.pluggy.ai (Conectar conta → MeuPluggy).');
       const acc = await pluggy(`/accounts?itemId=${itemId}`, apiKey);
@@ -242,12 +245,13 @@ async function sincronizarPessoa(sql, link) {
   }
 
   const semVinculo = contasPluggy.filter((pa) => !mapa[pa.id]).length;
-  const status = [`${novos} novo(s), ${conciliados} conciliado(s) com o que já existia`, semVinculo ? `${semVinculo} conta(s) do banco sem vínculo — escolha em Mais → Open Finance` : '', ...avisos].filter(Boolean).join(' · ');
+  const bancoTxt = bancoEm ? `Meu Pluggy atualizou o banco em ${new Date(bancoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}` : '';
+  const status = [`${novos} novo(s), ${conciliados} conciliado(s) com o que já existia`, bancoTxt, semVinculo ? `${semVinculo} conta(s) do banco sem vínculo — escolha em Mais → Open Finance` : '', ...avisos].filter(Boolean).join(' · ');
   if (avisos.length && !contasPluggy.length)
     await sql`update pluggy_links set accounts = ${sql.json(contasPluggy)}, account_map = ${sql.json(mapa)}, last_status = ${status} where member_id = ${link.member_id}`;
   else
     await sql`update pluggy_links set accounts = ${sql.json(contasPluggy)}, account_map = ${sql.json(mapa)}, last_sync_at = now(), last_status = ${status} where member_id = ${link.member_id}`;
-  return { novos, conciliados, contas: contasPluggy.length, semVinculo, avisos, status };
+  return { novos, conciliados, contas: contasPluggy.length, semVinculo, avisos, status, bancoEm };
 }
 
 // ------------------------------------------------------------------ entrada HTTP
