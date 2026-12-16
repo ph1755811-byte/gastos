@@ -3,7 +3,7 @@ import * as L from './logic.js';
 import { seedDemo } from './demo.js';
 import { iconeTx, iconeConta, iconeCategoria } from './icones.js';
 
-const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'minhas', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas', inicioMes: L.monthKey(L.todayISO()), ocultar: !!localStorage.getItem('ocultar-valores'), concFiltro: 'todos', concRecolhido: !!localStorage.getItem('conc-recolhido'), concAbertos: new Set() };
+const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'casa', fTipo: '', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas', inicioMes: L.monthKey(L.todayISO()), ocultar: !!localStorage.getItem('ocultar-valores'), concFiltro: 'todos', concRecolhido: !!localStorage.getItem('conc-recolhido'), concAbertos: new Set() };
 let db;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -487,23 +487,26 @@ function extratoResultado() {
   const tx = extratoFiltrados();
   const ent = sum(tx.filter(t => t.amount > 0 && contaNoTotal(t)).map(t => t.amount));
   const sai = sum(tx.filter(t => t.amount < 0 && contaNoTotal(t)).map(t => t.amount));
+  const lista = S.fTipo === 'saida' ? tx.filter(t => t.amount < 0) : S.fTipo === 'entrada' ? tx.filter(t => t.amount > 0) : tx;
   const dias = new Map();
-  for (const t of tx) { if (!dias.has(t.date)) dias.set(t.date, []); dias.get(t.date).push(t); }
+  for (const t of lista) { if (!dias.has(t.date)) dias.set(t.date, []); dias.get(t.date).push(t); }
   const blocos = [...dias].map(([d, ts]) => {
     const tot = sum(ts.filter(contaNoTotal).map(t => t.amount));
     const { y, m, d: dd } = L.parseISO(d);
     const sem = DIAS_SEM[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()];
     return `<div class="dia"><span>${sem}, ${L.fmtDate(d)}${S.busca ? `/${String(y).slice(2)}` : ''}</span><b class="${tot < 0 ? 'neg' : tot > 0 ? 'pos' : 'muted'}">${tot ? money(tot) : '—'}</b></div><ul class="txlist">${ts.map(t => txRow(t)).join('')}</ul>`;
   }).join('');
-  return `<div class="grid2"><div class="card kpi"><small>Entradas</small><b class="pos">${money(ent)}</b></div><div class="card kpi"><small>Gastos</small><b class="neg">${money(sai)}</b></div></div>
+  const dica = v => S.fTipo === v ? 'toque para ver tudo' : 'toque para filtrar';
+  return `<div class="grid2"><div class="card kpi filtro-tipo ${S.fTipo === 'entrada' ? 'on' : ''}" data-action="ext-tipo" data-v="entrada"><small>Entradas</small><b class="pos">${money(ent)}</b><small>${dica('entrada')}</small></div><div class="card kpi filtro-tipo ${S.fTipo === 'saida' ? 'on' : ''}" data-action="ext-tipo" data-v="saida"><small>Gastos</small><b class="neg">${money(sai)}</b><small>${dica('saida')}</small></div></div>
+    ${S.fTipo ? `<p class="small muted">Mostrando só as <b>${S.fTipo === 'saida' ? 'saídas' : 'entradas'}</b> (${lista.length}) · <a href="#" data-action="ext-tipo" data-v="${S.fTipo}">ver tudo</a></p>` : ''}
     ${S.busca ? `<p class="small muted">${tx.length} resultado(s) procurando em <b>todos os meses</b>${tx.length ? ` · de ${L.fmtDate(tx.at(-1).date)}/${tx.at(-1).date.slice(2, 4)} a ${L.fmtDate(tx[0].date)}/${tx[0].date.slice(2, 4)}` : ''}${S.scope !== 'casa' ? ' · só nas suas contas (toque em "Da casa" para incluir todos)' : ''}</p>` : ''}
-    <div class="card txlist">${blocos || `<p class="muted pad">${S.busca || S.fCat || S.fAcc ? 'Nada encontrado com esses filtros.' : 'Nenhum lançamento neste mês.'}</p>`}</div>`;
+    <div class="card txlist">${blocos || `<p class="muted pad">${S.busca || S.fCat || S.fAcc || S.fTipo ? 'Nada encontrado com esses filtros.' : 'Nenhum lançamento neste mês.'}</p>`}</div>`;
 }
 function viewLancamentos() {
   const chips = S.scope === 'casa' ? `<div class="chips">${[['todos', 'Todos'], ...S.members.map(m => [m.id, m.name])].map(([v, n]) => `<button data-action="owner" data-v="${v}" class="${S.owner === v ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>` : '';
   const usadas = [...new Set(scopeTx().map(t => t.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const contas = scopeAccounts();
-  const filtros = S.busca || S.fCat || S.fAcc;
+  const filtros = S.busca || S.fCat || S.fAcc || S.fTipo;
   return `${assistenteBox()}${S.busca ? '' : monthNav()}${chips}
   <div class="filtros">
     <input type="search" id="busca" placeholder="🔎 Buscar (ex.: pedreiro, ifood, 45,90)" value="${esc(S.busca || '')}" autocomplete="off" enterkeyhint="search">
@@ -1525,7 +1528,8 @@ function onClick(e) {
     case 'tab': S.view = v; if (el.closest('.tabs')) { S.quote = null; S.obra = null; } render(); scrollTo(0, 0); break;
     case 'scope': S.scope = v; render(); break;
     case 'owner': S.owner = v; render(); break;
-    case 'limpar-filtros': S.busca = ''; S.fCat = ''; S.fAcc = ''; render(); break;
+    case 'limpar-filtros': S.busca = ''; S.fCat = ''; S.fAcc = ''; S.fTipo = ''; render(); break;
+    case 'ext-tipo': e.preventDefault?.(); S.fTipo = S.fTipo === v ? '' : v; render(); break;
     case 'month': S.month = L.addMonthKey(S.month, +v); render(); break;
     case 'inv': S.cardInv[el.dataset.card] = v; render(); break;
     case 'add': {
