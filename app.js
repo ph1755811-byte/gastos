@@ -527,7 +527,7 @@ function viewInicio() {
   ${metasCard(sel)}
   ${pend ? `<button class="card banner" data-action="tab" data-v="conciliar">${pend} lançamento${pend > 1 ? 's' : ''} para conciliar →</button>` : ''}
   <section class="card"><h3>Contas</h3><ul class="list">${contas.map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span></span><b class="${balance(a) < 0 ? 'neg' : 'pos'}">${money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma conta</li>'}</ul></section>
-  <section class="card"><h3>Faturas</h3><ul class="list">${cards.map(c => { const i = invoices(c).find(x => x.status === 'aberta') || invoices(c).at(-1); return `<li data-action="agenda" data-v="cartoes"><span class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}<br><small>aberta · vence ${L.fmtDate(i.dueDate)}</small></span></span><b>${money(i.total)}</b></li>`; }).join('') || '<li class="muted">Nenhum cartão</li>'}</ul></section>
+  <section class="card"><h3>Faturas</h3><ul class="list">${cards.map(c => { const i = invoices(c).find(x => x.status === 'aberta') || invoices(c).at(-1); return `<li data-action="ver-cartao" data-id="${c.id}"><span class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}<br><small>aberta · vence ${L.fmtDate(i.dueDate)}</small></span></span><b>${money(i.total)}</b></li>`; }).join('') || '<li class="muted">Nenhum cartão</li>'}</ul></section>
   ${obrasResumo()}
   ${atual ? ciclosCard() : ''}
   <section class="card"><div class="row"><h3>Próximos vencimentos e recebimentos</h3><button class="small ghost" data-action="agenda" data-v="pagar">ver agenda</button></div><ul class="list">${proximos.map(p => `<li><span>${L.fmtDate(p.date)} · ${esc(p.txt)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(p.who))}</small>` : ''}</span><b class="${p.v < 0 ? 'neg' : 'pos'}">${money(p.v)}</b></li>`).join('') || '<li class="muted">Nada nos próximos dias</li>'}</ul></section>
@@ -611,8 +611,20 @@ const FONTE_SUG = { 'padrão': 'padrão da família', dia: 'transferência sua, 
 function viewConciliar() {
   const today = L.todayISO();
   const tx = (S.scope === 'casa' ? S.transactions : scopeTx());
-  const pend = tx.filter(t => t.status === 'a_conciliar').sort((a, b) => b.date.localeCompare(a.date));
-  const venc = tx.filter(t => t.status === 'previsto' && t.date < today).sort((a, b) => a.date.localeCompare(b.date));
+  // aba Conta x Cartão de crédito: as compras do cartão ficam separadas
+  const ehCartao = t => accById(t.account_id)?.kind === 'cartao';
+  const todosPend = tx.filter(t => t.status === 'a_conciliar');
+  const nCartao = todosPend.filter(ehCartao).length, nConta = todosPend.length - nCartao;
+  if (!S.concAba) S.concAba = nConta || !nCartao ? 'conta' : 'cartao';
+  if (S.concCartao && !S.accounts.some(a => a.id === S.concCartao)) S.concCartao = '';
+  const naAba = t => (S.concAba === 'cartao') === ehCartao(t) && (S.concAba !== 'cartao' || !S.concCartao || t.account_id === S.concCartao);
+  const pend = todosPend.filter(naAba).sort((a, b) => b.date.localeCompare(a.date));
+  const venc = tx.filter(t => t.status === 'previsto' && t.date < today && naAba(t)).sort((a, b) => a.date.localeCompare(b.date));
+  const abas = `<div class="seg wide sub">${[['conta', `Conta${nConta ? ` (${nConta})` : ''}`], ['cartao', `Cartão de crédito${nCartao ? ` (${nCartao})` : ''}`]]
+    .map(([k, t]) => `<button data-action="conc-aba" data-v="${k}" class="${S.concAba === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+    ${S.concAba === 'cartao' && nCartao ? (() => { const cs = [...new Set(todosPend.filter(ehCartao).map(t => t.account_id))].map(accById).filter(Boolean);
+      return cs.length > 1 || S.concCartao ? `<div class="chips">${[['', 'Todos os cartões'], ...cs.map(c => [c.id, c.name + (S.scope === 'casa' ? ' · ' + memberName(c.owner_id) : '')])]
+        .map(([id, n]) => `<button data-action="conc-cartao" data-id="${id}" class="${(S.concCartao || '') === id ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>` : ''; })() : ''}`;
   const grupos = L.gruposConciliar(pend, ctxConciliador());
   S.gruposConc = grupos;
   // entrada/saída avulsa: pode ser um recebimento ou pagamento previsto (salário do dia 30, conta agendada...)
@@ -647,7 +659,7 @@ function viewConciliar() {
     <p class="small">O banco trouxe ${dups.length > 1 ? 'estes pagamentos' : 'este pagamento'} e o fixo também foi baixado à mão. Ao juntar, fica só o do banco (com a categoria do fixo) e o lançado à mão sai.</p>
     ${dups.map(p => `<div class="par"><ul class="txlist">${txRow(p.fixo)}${txRow(p.banco)}</ul><div class="row end"><button class="small ghost" data-action="dup-nao" data-id="${p.fixo.id}">Não é o mesmo</button><button class="primary small" data-action="dup-juntar" data-id="${p.fixo.id}">Juntar</button></div></div>`).join('')}
     ${dups.length > 1 ? `<button class="primary" data-action="dup-juntar" data-id="">Juntar os ${dups.length}</button>` : ''}</section>` : '';
-  return `${dupCard}${pend.length ? `<section class="card assist-conc">
+  return `${abas}${S.concAba === 'conta' ? dupCard : ''}${pend.length ? `<section class="card assist-conc">
       <div class="row"><h3>Assistente conciliador</h3><small class="muted">${pend.length} pendente${pend.length > 1 ? 's' : ''}</small></div>
       ${qtdSug ? `<p class="small">Já sei a categoria de <b>${qtdSug} de ${pend.length}</b> lançamentos (${comSug.length} loja${comSug.length > 1 ? 's' : ''}). Confira abaixo e aceite tudo de uma vez — as próximas compras nesses lugares já chegam conciliadas.</p>
         <button class="primary" data-action="conc-tudo">Aceitar ${qtdSug} sugest${qtdSug > 1 ? 'ões' : 'ão'}</button>`
@@ -658,7 +670,7 @@ function viewConciliar() {
     ${grupos.length ? `<div class="chips">${[['todos', `Todos (${grupos.length})`], ['com', `Com sugestão (${comSug.length})`], ['sem', `Sem sugestão (${grupos.length - comSug.length})`]]
       .map(([k, t]) => `<button class="${S.concFiltro === k ? 'on' : ''}" data-action="conc-filtro" data-v="${k}">${t}</button>`).join('')}</div>` : ''}
     ${grupos.map((g, i) => S.concFiltro === 'com' && !g.sugestao || S.concFiltro === 'sem' && g.sugestao ? '' : grupo(g, i)).join('')
-      || (grupos.length ? '<p class="muted small">Nada neste filtro.</p>' : '<p class="muted">Tudo conciliado.</p>')}</section>
+      || (grupos.length ? '<p class="muted small">Nada neste filtro.</p>' : `<p class="muted">${S.concAba === 'cartao' ? 'Nenhuma compra do cartão para conciliar.' : 'Tudo conciliado na conta.'}</p>`)}</section>
   ${venc.length ? `<section class="card"><h3>Previstos que já venceram</h3><p class="muted small">Confirme se foram pagos/recebidos, ou ajuste o valor.</p><ul class="txlist">${venc.map(t => txRow(t, `<div class="row end"><button class="small" data-action="edit" data-id="${t.id}">Ajustar</button><button class="primary small" data-action="confirm" data-id="${t.id}">Confirmar</button></div>`)).join('')}</ul></section>` : ''}`;
 }
 
@@ -670,7 +682,9 @@ function viewCartoes() {
     const atual = inv.find(i => i.status === 'aberta') || inv.at(-1);
     const selKey = S.cardInv[c.id] || atual.key, sel = inv.find(i => i.key === selKey) || atual;
     const shown = inv.filter(i => i.key >= L.addMonthKey(atual.key, -4) || i.remaining > 0.01);
-    return `<section class="card">
+    const nPend = S.transactions.filter(t => t.account_id === c.id && t.status === 'a_conciliar').length;
+    return `<section class="card" id="cartao-${c.id}">
+      ${nPend ? `<button class="card banner" data-action="conc-cartao" data-id="${c.id}">${nPend} compra${nPend > 1 ? 's' : ''} deste cartão para conciliar →</button>` : ''}
       <div class="row"><h3 class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}</span></h3><small class="muted">${c.closing_day ? `fecha dia ${c.closing_day} · ` : ''}vence dia ${c.due_day || '?'}</small></div>
       <div class="chips scroll">${shown.map(i => `<button data-action="inv" data-card="${c.id}" data-v="${i.key}" class="${i.key === sel.key ? 'on' : ''} st-${i.status}">${L.monthLabel(i.key).split(' ')[0].slice(0, 3)}/${i.key.slice(2, 4)}<br><small>${money(i.total)}</small></button>`).join('')}</div>
       <div class="invhead"><div><small>Fatura de ${L.monthLabel(sel.key)} · <span class="st-${sel.status}">${STATUS_FAT[sel.status]}</span></small>
@@ -1677,6 +1691,9 @@ function onClick(e) {
     case 'olho': S.ocultar = !S.ocultar; localStorage.setItem('ocultar-valores', S.ocultar ? '1' : ''); el.innerHTML = svg(OLHO[S.ocultar ? 1 : 0]); render(); break;
     case 'dobra': { const sec = el.closest('section'); const f = !sec.classList.contains('fechada'); sec.classList.toggle('fechada', f); f ? DOBRAS.add(v) : DOBRAS.delete(v); localStorage.setItem('inicio-fechados', JSON.stringify([...DOBRAS])); break; }
     case 'conc-filtro': S.concFiltro = v; render(); break;
+    case 'conc-aba': S.concAba = v; S.concFiltro = 'todos'; S.concCartao = ''; render(); scrollTo(0, 0); break;
+    case 'conc-cartao': S.view = 'conciliar'; S.concAba = 'cartao'; S.concCartao = id || ''; S.concFiltro = 'todos'; render(); scrollTo(0, 0); break;
+    case 'ver-cartao': S.view = 'agenda'; S.agenda = 'cartoes'; render(); setTimeout(() => { const el = document.getElementById('cartao-' + id); if (el) { el.scrollIntoView({ block: 'start' }); scrollBy(0, -70); } }, 30); break;
     case 'conc-recolher': S.concRecolhido = !S.concRecolhido; S.concAbertos.clear(); localStorage.setItem('conc-recolhido', S.concRecolhido ? '1' : ''); render(); break;
     case 'conc-abre': if (!S.concRecolhido) break; S.concAbertos.has(v) ? S.concAbertos.delete(v) : S.concAbertos.add(v); render(); break;
     case 'rule-del': go(async () => { await db.remove('rules', id); await reload(); render(); }); break;
