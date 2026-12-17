@@ -610,7 +610,7 @@ function ctxConciliador() {
 const FONTE_SUG = { 'padrão': 'padrão da família', dia: 'transferência sua, pelo dia do mês', regra: 'regra aprendida', 'histórico': 'como vocês já classificaram', 'movimentação': 'movimentação entre contas', loja: 'pelo nome da loja', parecido: 'parecido com lojas que vocês já classificaram', tipo: 'pelo tipo de entrada' };
 function viewConciliar() {
   const today = L.todayISO();
-  const tx = (S.scope === 'casa' ? S.transactions : scopeTx());
+  const tx = scopeTx();   // contas e cartões arquivados não aparecem
   // aba Conta x Cartão de crédito: as compras do cartão ficam separadas
   const ehCartao = t => accById(t.account_id)?.kind === 'cartao';
   const todosPend = tx.filter(t => t.status === 'a_conciliar');
@@ -1043,13 +1043,38 @@ async function carregarOF() {
     ${contas.length ? `<h3 class="sub">Contas do banco → contas do app</h3><div class="of-contas">${contas.map(c => {
       const cartao = c.type === 'CREDIT';
       return `<div class="of-conta"><div class="lead">${iconeConta({ name: 'Nubank ' + (c.name || ''), kind: cartao ? 'cartao' : 'conta' }, true)}<div><b>${esc(c.name || 'Conta')}</b><small>${cartao ? 'Cartão de crédito' : 'Conta'}${c.number ? ` · final ${esc(String(c.number).slice(-4))}` : ''}</small></div></div>
-      <select data-ofmap="${esc(c.id)}" aria-label="Conta do app para ${esc(c.name || 'esta conta')}"><option value="">— não importar —</option>${minhas.filter(a => a.kind === (cartao ? 'cartao' : 'conta')).map(a => `<option value="${a.id}" ${(st.account_map || {})[c.id] === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>`; }).join('')}</div>` : ''}
+      <select data-ofmap="${esc(c.id)}" aria-label="Conta do app para ${esc(c.name || 'esta conta')}"><option value="">— escolha —</option><option value="ignorar" ${(() => { const v = (st.account_map || {})[c.id]; return v && (v === 'ignorar' || !minhas.some(a => a.id === v)) ? 'selected' : ''; })()}>Não importar</option>${minhas.filter(a => a.kind === (cartao ? 'cartao' : 'conta')).map(a => `<option value="${a.id}" ${(st.account_map || {})[c.id] === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>`; }).join('')}</div>` : ''}
+    <h3 class="sub">Bancos conectados</h3><div class="of-contas">${(st.item_ids || []).map(id => {
+      const doItem = contas.filter(c => c.itemId === id), banco = doItem.find(c => c.type === 'BANK') || doItem[0];
+      const nome = banco ? String(banco.name || '').replace(/\s*-\s*Institui[cç][aã]o de Pagamento.*$/i, '').replace(/\s*\(.*\)\s*$/, '') : 'Conexão';
+      return `<div class="of-conta"><div class="lead">${iconeConta({ name: nome, kind: 'conta' }, true)}<div><b>${esc(nome || 'Conexão')}</b><small>${doItem.length ? `${doItem.length} conta${doItem.length > 1 ? 's' : ''} · ` : 'ainda não sincronizado · '}ID ${esc(id.slice(0, 8))}…</small></div></div>
+        ${(st.item_ids || []).length > 1 ? `<button class="small ghost danger" data-action="of-item-del" data-v="${esc(id)}">Remover</button>` : ''}</div>`; }).join('')}</div>
+    <button class="block" data-action="of-item-add">+ Adicionar banco</button>
     <button class="primary block" data-action="of-sync">Sincronizar agora</button>
     <div class="grid2 of-btns"><button data-action="of-config">Alterar chaves</button><button class="danger" data-action="of-del">Desconectar</button></div>`;
   box.querySelectorAll('[data-ofmap]').forEach(sel => sel.addEventListener('change', () => safe(async () => {
     const map = {}; box.querySelectorAll('[data-ofmap]').forEach(x => { if (x.value) map[x.dataset.ofmap] = x.value; });
     await db.pluggySetMap(map); toast('Vínculo salvo');
   })));
+}
+// mais um banco: só o ID da conexão nova (as chaves continuam as mesmas)
+function ofItemForm() {
+  const st = S.of || {};
+  openModal(`<h2>Adicionar banco</h2>
+    <ol class="small passos">
+      <li>Na <b>Carteira do Pluggy</b> (meu.pluggy.ai), conecte o banco novo e autorize no app do banco.</li>
+      <li>Em <b>dashboard.pluggy.ai</b> → sua aplicação → <b>Demo</b>, toque em <b>Conectar conta → MeuPluggy</b> (se o banco ainda não aparecer em "Itens conectados").</li>
+      <li>Em <b>Itens conectados</b>, abra o item novo e toque em <b>Copiar Item ID</b>.</li>
+    </ol>
+    <form><label>ID da conexão nova<input name="item" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a1b2c3d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d"></label>
+      <button class="primary">Adicionar e sincronizar</button></form>`, async fd => {
+    const id = fd.item.trim();
+    if (!UUID_RE.test(id)) throw new Error('Isso não é um ID da conexão. É um código longo, como a1b2c3d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d.');
+    if ((st.item_ids || []).includes(id)) throw new Error('Esse banco já está conectado.');
+    await db.pluggySave(st.client_id, '', [...(st.item_ids || []), id]);
+    toast('Banco adicionado. Buscando transações…', 4000);
+    setTimeout(() => safe(async () => { await sincronizarOF(); carregarOF(); }), 300);
+  });
 }
 function ofForm() {
   const st = S.of || {};
@@ -1656,6 +1681,13 @@ function onClick(e) {
     case 'orc-obra': S.orcObra = v; render(); break;
     case 'of-config': ofForm(); break;
     case 'of-sync': go(sincronizarOF); break;
+    case 'of-item-add': ofItemForm(); break;
+    case 'of-item-del': go(async () => {
+      const st = S.of || {}, resto = (st.item_ids || []).filter(x => x !== v);
+      if (!resto.length) return;
+      if (!await ask('Remover este banco do Open Finance? Os lançamentos já importados continuam; só param de chegar novos.')) return;
+      await db.pluggySave(st.client_id, '', resto); toast('Banco removido'); carregarOF();
+    }); break;
     case 'of-del': go(async () => { if (!await ask('Desconectar o Open Finance? A chave guardada é apagada; os lançamentos já importados continuam.')) return; await db.pluggyDelete(); toast('Desconectado'); render(); }); break;
     case 'quote': S.view = 'orcamentos'; S.quote = id || null; render(); scrollTo(0, 0); break;
     case 'quote-new': quoteForm({}, v || null); break;
