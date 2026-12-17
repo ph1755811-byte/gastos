@@ -467,7 +467,7 @@ function kpiModal(qual) {
 }
 
 function viewInicio() {
-  const accs = scopeAccounts(), contas = accs.filter(a => a.kind === 'conta'), cards = accs.filter(a => a.kind === 'cartao');
+  const accs = scopeAccounts(), contas = accs.filter(a => a.kind === 'conta'), cards = accs.filter(a => a.kind === 'cartao'), bens = accs.filter(a => a.kind === 'beneficio');
   const today = L.todayISO(), mk = L.monthKey(today);
   const contaIds = new Set(contas.map(a => a.id));
   const saldo = sum(contas.map(balance));
@@ -527,7 +527,7 @@ function viewInicio() {
     ${cats.map(([c, v]) => { const a = antCat[c] || 0; return `<div class="bar" data-action="cat-mes" data-v="${esc(c)}"><span class="lead">${iconeCategoria(c === 'Sem categoria' ? '' : c, true)}<span>${esc(c)}</span></span><i style="width:${Math.max(3, v / maxCat * 100)}%"></i><b>${money(v)} <small class="${a ? (v > a ? 'neg' : 'pos') : 'muted'}">${a ? (v > a ? '▲' : '▼') : 'novo'}</small></b></div>`; }).join('') || `<p class="muted">Sem gastos em ${nomeMes}.</p>`}</section>
   ${metasCard(sel)}
   ${pend ? `<button class="card banner" data-action="tab" data-v="conciliar">${pend} lançamento${pend > 1 ? 's' : ''} para conciliar →</button>` : ''}
-  <section class="card"><h3>Contas</h3><ul class="list">${contas.map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span></span><b class="${balance(a) < 0 ? 'neg' : 'pos'}">${money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma conta</li>'}</ul></section>
+  <section class="card"><h3>Contas</h3><ul class="list">${contas.map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span></span><b class="${balance(a) < 0 ? 'neg' : 'pos'}">${money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma conta</li>'}${bens.map(a => `<li data-action="ben-saldo" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)} <small>· benefício${S.scope === 'casa' ? ' · ' + esc(memberName(a.owner_id)) : ''}</small></span></span><b class="${balance(a) < 0 ? 'neg' : 'pos'}">${money(balance(a))}</b></li>`).join('')}</ul></section>
   <section class="card"><h3>Faturas</h3><ul class="list">${cards.map(c => { const i = invoices(c).find(x => x.status === 'aberta') || invoices(c).at(-1); return `<li data-action="ver-cartao" data-id="${c.id}"><span class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}<br><small>aberta · vence ${L.fmtDate(i.dueDate)}</small></span></span><b>${money(i.total)}</b></li>`; }).join('') || '<li class="muted">Nenhum cartão</li>'}</ul></section>
   ${obrasResumo()}
   ${atual ? ciclosCard() : ''}
@@ -675,6 +675,37 @@ function viewConciliar() {
   ${venc.length ? `<section class="card"><h3>Previstos que já venceram</h3><p class="muted small">Confirme se foram pagos/recebidos, ou ajuste o valor.</p><ul class="txlist">${venc.map(t => txRow(t, `<div class="row end"><button class="small" data-action="edit" data-id="${t.id}">Ajustar</button><button class="primary small" data-action="confirm" data-id="${t.id}">Confirmar</button></div>`)).join('')}</ul></section>` : ''}`;
 }
 
+// ---------------- Benefícios (Flash, Alelo...): saldo informado menos o que foi pago com o iPhone
+function viewBeneficios() {
+  const bens = scopeAccounts().filter(a => a.kind === 'beneficio');
+  if (!bens.length) return `<section class="card"><p>Nenhum cartão de benefício cadastrado.</p><p class="small muted">Cadastre em Mais → Contas e cartões, tipo <b>Benefício</b>, com o nome do cartão como aparece na Carteira do iPhone.</p><button class="primary" data-action="account-new">Cadastrar benefício</button></section>`;
+  return bens.map(a => {
+    const sal = balance(a), ref = a.balance_at ? new Date(a.balance_at) : null;
+    const movs = S.transactions.filter(t => t.account_id === a.id && t.status !== 'previsto').sort((x, y) => y.date.localeCompare(x.date) || (y.created_at || '').localeCompare(x.created_at || ''));
+    const gastoDesde = ref ? -sum(movs.filter(t => t.amount < 0 && (t.date > L.todayISO(ref) || (t.date === L.todayISO(ref) && t.created_at && Date.parse(t.created_at) > ref.getTime()))).map(t => t.amount)) : 0;
+    return `<section class="card ben" id="ben-${a.id}">
+      <div class="row"><h3 class="lead">${iconeConta(a, true)}<span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span></h3><button class="small" data-action="ben-saldo" data-id="${a.id}">Informar saldo</button></div>
+      <div class="invhead"><div><small>Saldo agora</small><b class="${sal < 0 ? 'neg' : 'pos'}">${money(sal)}</b>
+        <small>${ref ? `saldo de ${money(a.initial_balance)} informado em ${L.fmtDate(L.todayISO(ref))}${gastoDesde ? ` · gasto desde então ${money(gastoDesde)}` : ''}` : 'informe o saldo para começar'}</small></div></div>
+      ${a.wallet_name ? '' : '<p class="small warn">⚠️ Preencha "Nome do cartão na Carteira do iPhone" (toque em Informar saldo → Editar) para os pagamentos entrarem aqui.</p>'}
+      <ul class="txlist">${movs.slice(0, 60).map(t => txRow(t)).join('') || '<li class="muted pad">Nenhum pagamento ainda. Os pagamentos com o iPhone entram aqui na hora.</li>'}</ul>
+    </section>`;
+  }).join('') + `<p class="small muted pad">Cada pagamento feito com o iPhone (Apple Pay) usando estes cartões entra aqui na hora e desconta do saldo. Compras com o cartão físico não chegam ao app: lance à mão ou corrija o saldo.</p>`;
+}
+function beneficioSaldoForm(a) {
+  openModal(`<h2>${iconeConta(a, true)} ${esc(a.name)}</h2><form>
+    <label>Saldo do benefício agora<input name="saldo" inputmode="decimal" required value="${a.balance_at ? String(balance(a)).replace('.', ',') : ''}" placeholder="0,00"></label>
+    <p class="small muted">Veja o saldo no app da ${esc(a.name)} e digite aqui. A partir de agora, cada pagamento com o iPhone desconta deste valor. Quando cair a recarga do mês, é só informar o saldo novo.</p>
+    <button class="primary" value="salvar">Salvar saldo</button>
+    <button class="ghost" value="editar" formnovalidate>Editar cartão (nome, nome na Carteira)</button></form>`, async fd => {
+    if (fd._submitter === 'editar') { setTimeout(() => accountForm(a), 50); return; }
+    const alvo = L.round2(L.parseMoney(fd.saldo || '0')), hoje = L.todayISO();
+    const futuros = sum(S.transactions.filter(t => t.account_id === a.id && t.status !== 'previsto' && t.date > hoje).map(t => t.amount));
+    await db.update('accounts', a.id, { initial_balance: L.round2(alvo - futuros), balance_at: new Date().toISOString() });
+    toast(`Saldo da ${a.name}: ${money(alvo)}`);
+  });
+}
+
 // ordem e busca das compras do cartão
 const ORDENS_CARTAO = [['data', 'Mais recentes'], ['maior', 'Maior → menor'], ['menor', 'Menor → maior']];
 function ordenarCompras(lista) {
@@ -753,7 +784,7 @@ function viewFixos() {
 function viewMais() {
   const info = db.ingestInfo(S.me);
   return `<section class="card"><div class="row"><h3>Contas e cartões</h3><button class="small" data-action="account-new">+ Adicionar</button></div>
-    <ul class="list">${S.accounts.filter(a => !a.archived).map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)} <small>· ${esc(memberName(a.owner_id))}</small></span></span><b>${a.kind === 'conta' ? money(balance(a)) : 'fatura'}</b></li>`).join('') || '<li class="muted">Nenhuma ainda.</li>'}</ul></section>
+    <ul class="list">${S.accounts.filter(a => !a.archived).map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)} <small>· ${esc(memberName(a.owner_id))}</small></span></span><b>${a.kind === 'cartao' ? 'fatura' : money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma ainda.</li>'}</ul></section>
   <section class="card"><h3>Open Finance (Meu Pluggy)</h3><div id="ofbox"><p class="small muted">Carregando…</p></div></section>
   <section class="card"><h3>Importar extrato ou fatura do Nubank</h3>
     <p class="small muted">No app do Nubank, exporte o extrato da conta ou a fatura do cartão em CSV. O app confere com o que já foi lançado e concilia sozinho.</p>
@@ -801,8 +832,8 @@ function fluxoEventos(meses) {
 }
 
 function viewAgenda() {
-  const segs = [['pagar', 'A pagar/receber'], ['fluxo', 'Fluxo de caixa'], ['fixos', 'Fixos'], ['cartoes', 'Cartões']];
-  const body = ({ pagar: viewPagar, fluxo: viewFluxo, fixos: viewFixos, cartoes: viewCartoes })[S.agenda]();
+  const segs = [['pagar', 'A pagar/receber'], ['fluxo', 'Fluxo de caixa'], ['fixos', 'Fixos'], ['cartoes', 'Cartões'], ['beneficios', 'Benefícios']];
+  const body = ({ pagar: viewPagar, fluxo: viewFluxo, fixos: viewFixos, cartoes: viewCartoes, beneficios: viewBeneficios })[S.agenda]();
   return `<div class="seg wide sub">${segs.map(([k, t]) => `<button data-action="agenda" data-v="${k}" class="${S.agenda === k ? 'on' : ''}">${t}</button>`).join('')}</div>${body}`;
 }
 
@@ -1493,7 +1524,7 @@ function memberForm(m) {
 function accountForm(a = {}) {
   const novo = !a.id;
   openModal(`<h2>${novo ? 'Nova conta ou cartão' : 'Editar ' + esc(a.name)}</h2><form>
-    <div class="seg wide"><label><input type="radio" name="kind" value="conta" ${a.kind !== 'cartao' ? 'checked' : ''}>Conta</label><label><input type="radio" name="kind" value="cartao" ${a.kind === 'cartao' ? 'checked' : ''}>Cartão de crédito</label></div>
+    <div class="seg wide"><label><input type="radio" name="kind" value="conta" ${!a.kind || a.kind === 'conta' ? 'checked' : ''}>Conta</label><label><input type="radio" name="kind" value="cartao" ${a.kind === 'cartao' ? 'checked' : ''}>Cartão de crédito</label><label><input type="radio" name="kind" value="beneficio" ${a.kind === 'beneficio' ? 'checked' : ''}>Benefício</label></div>
     <label>Nome<input name="name" required value="${esc(a.name || '')}" placeholder="Ex.: Nubank conta, Nubank cartão"></label>
     <label>Dono(a)<select name="owner">${S.members.map(m => `<option value="${m.id}" ${(a.owner_id || me()) === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
     <label class="kconta">Saldo atual (como aparece no banco agora)<input name="saldo" inputmode="decimal" value="${a.id ? String(balance(a)).replace('.', ',') : ''}" placeholder="0,00"></label>
@@ -1512,7 +1543,7 @@ function accountForm(a = {}) {
       if (!row.closing_day || !row.due_day) throw new Error('Informe os dias de fechamento e vencimento.');
     } else {
       const alvo = L.round2(L.parseMoney(fd.saldo || '0'));
-      if (novo || a.kind !== 'conta' || Math.abs(alvo - balance(a)) > 0.004) {
+      if (novo || a.kind !== fd.kind || Math.abs(alvo - balance(a)) > 0.004) {
         // o saldo digitado vale "agora": tudo o que já foi lançado até aqui está dentro dele;
         // só lançamentos com data futura (já baixados) ficam de fora
         const agora = new Date().toISOString(), hoje = L.todayISO();
@@ -1524,7 +1555,7 @@ function accountForm(a = {}) {
     if (novo) await db.insert('accounts', row); else await db.update('accounts', a.id, row);
   });
   const sync = () => { const k = document.querySelector('[name=kind]:checked').value;
-    document.querySelectorAll('.kconta').forEach(e => e.classList.toggle('hidden', k !== 'conta'));
+    document.querySelectorAll('.kconta').forEach(e => e.classList.toggle('hidden', k === 'cartao'));
     document.querySelectorAll('.kcartao').forEach(e => e.classList.toggle('hidden', k !== 'cartao')); };
   document.querySelectorAll('[name=kind]').forEach(r => r.addEventListener('change', sync)); sync();
 }
@@ -1719,6 +1750,7 @@ function onClick(e) {
     case 'quote-del': go(async () => { await deleteQuote(S.quotes.find(q => q.id === id)); await reload(); render(); }); break;
     case 'account-new': accountForm(); break;
     case 'account-edit': accountForm(accById(id)); break;
+    case 'ben-saldo': { const a = accById(id); if (a) beneficioSaldoForm(a); } break;
     case 'member-edit': memberForm(S.members.find(m => m.id === id)); break;
     case 'metas': budgetForm(); break;
     case 'categorias': categoriasModal(); break;

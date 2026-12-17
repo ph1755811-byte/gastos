@@ -25,7 +25,7 @@ create table if not exists accounts (
   household_id uuid not null references households(id) on delete cascade,
   owner_id uuid not null references members(id),
   name text not null,
-  kind text not null check (kind in ('conta', 'cartao')),
+  kind text not null check (kind in ('conta', 'cartao', 'beneficio')),
   initial_balance numeric(14,2) not null default 0,
   closing_day int check (closing_day between 1 and 31),
   due_day int check (due_day between 1 and 31),

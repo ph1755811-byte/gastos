@@ -205,6 +205,9 @@ const BANCOS = [
   [/digio/i, /digio/i, 'digio.com.br', '#0d1c3d', 'D'],
   [/\bbs2\b/i, /banco bs2/i, 'bs2.com', '#0bbbef', 'BS2'],
   [/\bame\b/i, /ame digital/i, '', '#ef3b59', 'A'],
+  // cartões de benefício
+  [/flash/i, /flash (benef|app|tecnologia)/i, 'flashapp.com.br', '#ff2d87', 'f'],
+  [/alelo/i, /\balelo\b/i, 'meualelo.com.br', '#0b6e3a', 'alelo'],
 ];
 
 const acha = (lista, txt) => { if (!txt) return null; const m = lista.find(([re]) => re.test(txt)); return m ? { dominio: m[1], cor: m[2] } : null; };
