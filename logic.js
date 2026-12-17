@@ -832,6 +832,8 @@ export function parceladosTrocadosPorEmprestimo(txs, loans, donoDaConta) {
   const usados = new Set(), fora = [];
   for (const g of grupos.values()) {
     const pend = g.itens.filter(t => t.status === 'previsto'); if (!pend.length) continue;
+    const ehEmprestimo = /empr[eé]st|financ|cr[eé]dito pessoal|consignad/i.test(g.itens[0].description + ' ' + (g.itens[0].category || ''));
+    if (!ehEmprestimo) continue;   // sofá parcelado de R$ 700 não é o empréstimo de R$ 715
     const valor = Math.abs(pend[0].amount);
     const l = loans.filter(l => !usados.has(l.id) && l.owner_id === g.dono && l.parcela && Math.abs(l.parcela - valor) <= valor * 0.05)
       .sort((a, b) => Math.abs(a.parcela - valor) - Math.abs(b.parcela - valor))[0];
@@ -933,13 +935,15 @@ export const RADICAIS = [
   [/(otica|oculos|clinic|laborat|odonto|hospital|\bmed\b|medic)/, 'Saúde'],
   [/(papelar|livrar)/, 'Educação'],
   [/(roupa|modas|\bmoda\b|calcad|confecc|boutique|magazine)/, 'Vestuário'],
+  [/(lava ?jato|auto pecas|autopecas|auto eletric|mecanic|borrach|pneu|oficina)/, 'Manutenção do carro'],
   [/(material de constr|mat constr|madeir|ferrag|ferragist|eletrica|hidraulic|tintas|vidrac|marmor)/, 'Material de construção'],
-  [/(lava ?jato|auto pecas|autopecas|mecanic|borrach|pneu|oficina)/, 'Manutenção do carro'],
 ];
 /** Só pelos pedaços de palavra do nome (para Pix: "GONCALVES MARMITEX" é restaurante; "UBER DO BRASIL" não é corrida). */
+const PIX_COMERCIO = /(\b(ltda|me|epp|eireli)\b|marmit|restaur|padar|panif|drogaria|farmac|lanchonete|supermerc|mercadinho|mercearia|acougue|hortifr|frutaria|pizzar|churrascar|\bposto\b|pet ?shop|barbearia|lava ?jato|auto ?pecas|material de constr)/;
 export function categoriaPorRadical(desc) {
   const n = ' ' + nomeLoja(desc) + ' ';
   if (n.trim().length < 3) return null;
+  if (pessoaDoPix(desc) && !PIX_COMERCIO.test(semAcentoC(String(desc)))) return null;   // Pix a pessoa: só com cara de comércio
   for (const [re, c] of RADICAIS) if (re.test(n)) return c;
   return null;
 }

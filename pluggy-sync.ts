@@ -168,13 +168,15 @@ export const RADICAIS = [
   [/(otica|oculos|clinic|laborat|odonto|hospital|\bmed\b|medic)/, 'Saúde'],
   [/(papelar|livrar)/, 'Educação'],
   [/(roupa|modas|\bmoda\b|calcad|confecc|boutique|magazine)/, 'Vestuário'],
+  [/(lava ?jato|auto pecas|autopecas|auto eletric|mecanic|borrach|pneu|oficina)/, 'Manutenção do carro'],
   [/(material de constr|mat constr|madeir|ferrag|ferragist|eletrica|hidraulic|tintas|vidrac|marmor)/, 'Material de construção'],
-  [/(lava ?jato|auto pecas|autopecas|mecanic|borrach|pneu|oficina)/, 'Manutenção do carro'],
 ];
 /** Só pelos pedaços de palavra do nome (para Pix: "GONCALVES MARMITEX" é restaurante; "UBER DO BRASIL" não é corrida). */
+const PIX_COMERCIO = /(\b(ltda|me|epp|eireli)\b|marmit|restaur|padar|panif|drogaria|farmac|lanchonete|supermerc|mercadinho|mercearia|acougue|hortifr|frutaria|pizzar|churrascar|\bposto\b|pet ?shop|barbearia|lava ?jato|auto ?pecas|material de constr)/;
 export function categoriaPorRadical(desc) {
   const n = ' ' + nomeLoja(desc) + ' ';
   if (n.trim().length < 3) return null;
+  if (pessoaDoPix(desc) && !PIX_COMERCIO.test(semAcentoC(String(desc)))) return null;   // Pix a pessoa: só com cara de comércio
   for (const [re, c] of RADICAIS) if (re.test(n)) return c;
   return null;
 }
@@ -241,7 +243,10 @@ export function diaDoMes(iso) { const d = dataBR(iso); return d ? Number(d.slice
 /** Cartão do banco sem cartão no app: dados para criar o cartão no app. */
 export function novoCartao(pa) {
   const nome = String(pa.name || 'Cartão').trim();
-  return { name: /nubank|nu pagamentos/i.test(nome) ? nome : `Nubank ${nome}`, kind: 'cartao', closing_day: diaDoMes(pa.closeDate), due_day: diaDoMes(pa.dueDate) };
+  const due = diaDoMes(pa.dueDate);
+  // sem a data de fechamento: o Nubank fecha 7 dias antes do vencimento
+  const closing = diaDoMes(pa.closeDate) || (due ? ((due - 7 + 30) % 30) || 30 : null);
+  return { name: /nubank|nu pagamentos/i.test(nome) ? nome : `Nubank ${nome}`, kind: 'cartao', closing_day: closing, due_day: due };
 }
 
 /** Soma meses a uma data AAAA-MM-DD (mantém o dia, ou o último dia do mês). */

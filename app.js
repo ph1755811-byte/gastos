@@ -79,6 +79,8 @@ async function autoConciliar() {
   for (const t of pend) {
     const s = L.sugerirCategoria(t, ctx);
     if (!s || !FONTES_SEGURAS.has(s.fonte)) continue;
+    const dono = accById(t.account_id)?.owner_id;
+    if (L.previstosCandidatos(t, S.transactions.filter(p => !dono || ownerOf(p) === dono), 10).length) continue;   // pode ser um agendado: fica para vocês ligarem
     if (!porCat.has(s.category)) porCat.set(s.category, []);
     porCat.get(s.category).push(t.id);
   }
@@ -669,7 +671,7 @@ function viewCartoes() {
     const selKey = S.cardInv[c.id] || atual.key, sel = inv.find(i => i.key === selKey) || atual;
     const shown = inv.filter(i => i.key >= L.addMonthKey(atual.key, -4) || i.remaining > 0.01);
     return `<section class="card">
-      <div class="row"><h3 class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}</span></h3><small class="muted">fecha dia ${c.closing_day} · vence dia ${c.due_day}</small></div>
+      <div class="row"><h3 class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}</span></h3><small class="muted">${c.closing_day ? `fecha dia ${c.closing_day} · ` : ''}vence dia ${c.due_day || '?'}</small></div>
       <div class="chips scroll">${shown.map(i => `<button data-action="inv" data-card="${c.id}" data-v="${i.key}" class="${i.key === sel.key ? 'on' : ''} st-${i.status}">${L.monthLabel(i.key).split(' ')[0].slice(0, 3)}/${i.key.slice(2, 4)}<br><small>${money(i.total)}</small></button>`).join('')}</div>
       <div class="invhead"><div><small>Fatura de ${L.monthLabel(sel.key)} · <span class="st-${sel.status}">${STATUS_FAT[sel.status]}</span></small>
         <b>${money(sel.total)}</b><small>fecha ${L.fmtDate(sel.closeDate)} · vence ${L.fmtDate(sel.dueDate)}${sel.paid ? ` · pago ${money(sel.paid)}` : ''}</small></div>
