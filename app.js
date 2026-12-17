@@ -369,7 +369,7 @@ function render() {
   if (fab) fab.setAttribute('aria-label', { orcamentos: 'Novo orçamento', obras: S.obra ? 'Novo orçamento da obra' : 'Nova obra' }[S.view]
     || (S.view === 'agenda' && S.agenda === 'fixos' ? 'Novo fixo' : S.view === 'agenda' && S.agenda === 'pagar' ? 'Nova conta a pagar' : 'Novo lançamento'));
   document.querySelectorAll('[data-action="scope"]').forEach(b => b.classList.toggle('on', b.dataset.v === S.scope));
-  const pend = S.transactions.filter(t => t.status === 'a_conciliar').length;
+  const pend = scopeTx().filter(t => t.status === 'a_conciliar').length;   // igual à tela: sem contas arquivadas
   const bp = $('#b-conciliar'); if (bp) bp.textContent = pend || '';
   const v = $('#view'); if (!v) return;
   v.innerHTML = ({ inicio: viewInicio, lancamentos: viewLancamentos, conciliar: viewConciliar, agenda: viewAgenda, obras: viewObras, orcamentos: viewOrcamentos, mais: viewMais })[S.view]();
