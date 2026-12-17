@@ -379,3 +379,17 @@ html, body { overflow-x: clip; }
 /* ícone de apartamento no topo, antes do nome da casa */
 .brand .brand-ico { flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--accent); color: #fff; }
 .brand .brand-ico svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Contas → A pagar/receber: linhas alinhadas, botões do mesmo tamanho numa linha só */
+.grid2.btns { margin: .75rem 0 .9rem; }
+.list.agenda li.pg { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .7rem; row-gap: .45rem; align-items: center; }
+.list.agenda li.pg .pg-tit { min-width: 0; line-height: 1.3; }
+.list.agenda li.pg .pg-val { white-space: nowrap; text-align: right; align-self: start; }
+.list.agenda li.pg .pg-meta { min-width: 0; line-height: 1.35; }
+.list.agenda li.pg .pg-acts { justify-self: end; display: flex; gap: .4rem; flex-wrap: nowrap; }
+.list.agenda li.pg .pg-acts button { white-space: nowrap; min-width: 82px; padding-left: .6rem; padding-right: .6rem; text-align: center; }
+.list.agenda li.pg .pg-meta:last-child { grid-column: 1 / -1; }
+
+/* Cartões: nome do cartão em cima, fechamento e vencimento embaixo */
+.row.cart-head { flex-direction: column; align-items: flex-start; gap: .2rem; }
+.row.cart-head > small { padding-left: 42px; }

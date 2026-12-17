@@ -736,7 +736,7 @@ function cartoesResultado(cards = scopeAccounts().filter(a => a.kind === 'cartao
     const shown = inv.filter(i => i.key >= L.addMonthKey(atual.key, -4) || i.remaining > 0.01);
     const nPend = S.transactions.filter(t => t.account_id === c.id && t.status === 'a_conciliar').length;
     return `<section class="card" id="cartao-${c.id}">
-      <div class="row"><h3 class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}</span></h3><small class="muted">${c.closing_day ? `fecha dia ${c.closing_day} · ` : ''}vence dia ${c.due_day || '?'}</small></div>
+      <div class="row cart-head"><h3 class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}</span></h3><small class="muted">${c.closing_day ? `fecha dia ${c.closing_day} · ` : ''}vence dia ${c.due_day || '?'}</small></div>
       ${nPend ? `<button class="card banner" data-action="conc-cartao" data-id="${c.id}">${nPend} compra${nPend > 1 ? 's' : ''} deste cartão para conciliar →</button>` : ''}
       <div class="chips scroll">${shown.map(i => `<button data-action="inv" data-card="${c.id}" data-v="${i.key}" class="${i.key === sel.key ? 'on' : ''} st-${i.status}">${L.monthLabel(i.key).split(' ')[0].slice(0, 3)}/${i.key.slice(2, 4)}<br><small>${money(i.total)}</small></button>`).join('')}</div>
       <div class="invhead"><div><small>Fatura de ${L.monthLabel(sel.key)} · <span class="st-${sel.status}">${STATUS_FAT[sel.status]}</span></small>
@@ -850,10 +850,14 @@ function viewPagar() {
     ['Próximos 30 dias', e => L.diffDays(e.date, today) > 7 && L.diffDays(e.date, today) <= 30], ['Depois', e => L.diffDays(e.date, today) > 30]];
   ev.sort((a, b) => a.date.localeCompare(b.date));
   const in30 = ev.filter(e => L.diffDays(e.date, today) <= 30);
-  const item = e => `<li><span><b>${L.fmtDate(e.date)}</b> · ${esc(e.description)}<br><small>${{ fixo: 'fixo', agenda: 'agendado', fatura: e.aberta ? 'fatura aberta' : 'fatura fechada' }[e.tipo]}${S.scope === 'casa' ? ' · ' + esc(memberName(e.who)) : ''}${e.project_id ? ' · ' + esc(projName(e.project_id)) : ''}</small></span>
-    <span class="right"><b class="${e.amount < 0 ? 'neg' : 'pos'}">${money(e.amount)}</b>
-    ${e.id ? `<span class="acts"><button class="small ghost" data-action="edit" data-id="${e.id}">Editar</button><button class="small primary" data-action="confirm" data-id="${e.id}">${e.amount < 0 ? 'Pagar' : 'Recebido'}</button></span>` : ''}
-    ${e.tipo === 'fatura' && podeMexer(accById(e.card)) ? `<span class="acts"><button class="small primary" data-action="pay" data-card="${e.card}" data-v="${e.key}">Pagar</button></span>` : ''}</span></li>`;
+  // cada conta em duas linhas: descrição e valor em cima; detalhes e botões (sempre do mesmo tamanho) embaixo
+  const item = e => {
+    const acts = e.id ? `<button class="small ghost" data-action="edit" data-id="${e.id}">Editar</button><button class="small primary" data-action="confirm" data-id="${e.id}">${e.amount < 0 ? 'Pagar' : 'Recebido'}</button>`
+      : e.tipo === 'fatura' && podeMexer(accById(e.card)) ? `<button class="small primary" data-action="pay" data-card="${e.card}" data-v="${e.key}">Pagar</button>` : '';
+    return `<li class="pg"><span class="pg-tit"><b>${L.fmtDate(e.date)}</b> · ${esc(e.description)}</span><b class="pg-val ${e.amount < 0 ? 'neg' : 'pos'}">${money(e.amount)}</b>
+    <small class="pg-meta">${{ fixo: 'fixo', agenda: 'agendado', fatura: e.aberta ? 'fatura aberta' : 'fatura fechada' }[e.tipo]}${S.scope === 'casa' ? ' · ' + esc(memberName(e.who)) : ''}${e.project_id ? ' · ' + esc(projName(e.project_id)) : ''}</small>
+    ${acts ? `<span class="acts pg-acts">${acts}</span>` : ''}</li>`;
+  };
   return `<div class="grid2"><div class="card kpi"><small>A pagar em 30 dias</small><b class="neg">${money(sum(in30.filter(e => e.amount < 0).map(e => e.amount)))}</b></div>
     <div class="card kpi"><small>A receber em 30 dias</small><b class="pos">${money(sum(in30.filter(e => e.amount > 0).map(e => e.amount)))}</b></div></div>
   <div class="grid2 btns"><button class="primary" data-action="payable-new" data-v="pagar">+ Conta a pagar</button><button data-action="payable-new" data-v="receber">+ A receber</button></div>
