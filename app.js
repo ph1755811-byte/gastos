@@ -260,7 +260,7 @@ const TABS = [['inicio', 'Início'], ['lancamentos', 'Extrato'], ['conciliar', '
 function renderShell() {
   document.body.innerHTML = `
   <header class="top">
-    <div class="brand"><img src="icons/icon-192.png" alt=""><span>${esc(S.household.name)}</span>${isDemo ? '<em class="tag">demo</em>' : ''}</div>
+    <div class="brand"><span class="brand-ico">${svg('<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16"/><path d="M15 10h4a1 1 0 0 1 1 1v10"/><path d="M2.5 21h19"/><path d="M7.5 8h1.5M10.5 8H12M7.5 11.5h1.5M10.5 11.5H12M7.5 15h1.5M10.5 15H12M17.5 14h.01M17.5 17h.01"/><path d="M8.5 21v-2.5h3V21"/>')}</span><span>${esc(S.household.name)}</span>${isDemo ? '<em class="tag">demo</em>' : ''}</div>
     <div class="top-acoes"><button class="olho" data-action="olho" aria-label="Esconder ou mostrar valores">${svg(OLHO[S.ocultar ? 1 : 0])}</button>
     <div class="seg" id="scope"><button data-action="scope" data-v="minhas">Minhas</button><button data-action="scope" data-v="casa">Da casa</button></div></div>
   </header>
@@ -344,12 +344,14 @@ function txRow(t, extra = '') {
 }
 
 // ================================================================ telas
-// cartões da tela Início que recolhem tocando no título (o app lembra quais ficaram fechados)
+// cartões de qualquer tela que recolhem tocando no título (o app lembra quais ficaram fechados)
 const DOBRAS = new Set(JSON.parse(localStorage.getItem('inicio-fechados') || '["ciclo"]'));
-function ligarDobras() {
-  document.querySelectorAll('#view > section.card').forEach(sec => {
+function ligarDobras(raiz = document) {
+  const tela = S.view === 'inicio' ? '' : S.view + (S.view === 'agenda' ? ':' + S.agenda : '') + ':';
+  raiz.querySelectorAll('#view section.card').forEach(sec => {
+    if (sec.closest('form') || sec.classList.contains('banner')) return;
     const h = sec.querySelector(':scope > h3, :scope > .row:first-child > h3'); if (!h) return;
-    const key = sec.dataset.dobra || h.textContent.replace(/[\d/]+/g, '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ');
+    const key = tela + (sec.dataset.dobra || h.textContent.replace(/[\d/]+/g, '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' '));
     sec.classList.add('dobra'); sec.classList.toggle('fechada', DOBRAS.has(key));
     h.dataset.action = 'dobra'; h.dataset.v = key;
     if (!h.querySelector('.seta')) h.insertAdjacentHTML('beforeend', `<span class="seta">${svg('<path d="m6 9 6 6 6-6"/>')}</span>`);
@@ -369,7 +371,7 @@ function render() {
   if (S.view === 'mais') safe(carregarOF);
   if (S.view === 'lancamentos') ligarExtrato();
   if (S.view === 'agenda' && S.agenda === 'cartoes') ligarCartoes();
-  if (S.view === 'inicio') ligarDobras();
+  ligarDobras();
   ligarAssistente();
 }
 
@@ -734,8 +736,8 @@ function cartoesResultado(cards = scopeAccounts().filter(a => a.kind === 'cartao
     const shown = inv.filter(i => i.key >= L.addMonthKey(atual.key, -4) || i.remaining > 0.01);
     const nPend = S.transactions.filter(t => t.account_id === c.id && t.status === 'a_conciliar').length;
     return `<section class="card" id="cartao-${c.id}">
-      ${nPend ? `<button class="card banner" data-action="conc-cartao" data-id="${c.id}">${nPend} compra${nPend > 1 ? 's' : ''} deste cartão para conciliar →</button>` : ''}
       <div class="row"><h3 class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}</span></h3><small class="muted">${c.closing_day ? `fecha dia ${c.closing_day} · ` : ''}vence dia ${c.due_day || '?'}</small></div>
+      ${nPend ? `<button class="card banner" data-action="conc-cartao" data-id="${c.id}">${nPend} compra${nPend > 1 ? 's' : ''} deste cartão para conciliar →</button>` : ''}
       <div class="chips scroll">${shown.map(i => `<button data-action="inv" data-card="${c.id}" data-v="${i.key}" class="${i.key === sel.key ? 'on' : ''} st-${i.status}">${L.monthLabel(i.key).split(' ')[0].slice(0, 3)}/${i.key.slice(2, 4)}<br><small>${money(i.total)}</small></button>`).join('')}</div>
       <div class="invhead"><div><small>Fatura de ${L.monthLabel(sel.key)} · <span class="st-${sel.status}">${STATUS_FAT[sel.status]}</span></small>
         <b>${money(sel.total)}</b><small>fecha ${L.fmtDate(sel.closeDate)} · vence ${L.fmtDate(sel.dueDate)}${sel.paid ? ` · pago ${money(sel.paid)}` : ''}</small></div>
@@ -749,7 +751,7 @@ function cartoesResultado(cards = scopeAccounts().filter(a => a.kind === 'cartao
 }
 function ligarCartoes() {
   const b = $('#cartao-busca'); if (!b) return;
-  b.addEventListener('input', debounce(() => { S.cardBusca = b.value; const r = $('#cartoes-res'); if (r) r.innerHTML = cartoesResultado(); }, 200));
+  b.addEventListener('input', debounce(() => { S.cardBusca = b.value; const r = $('#cartoes-res'); if (r) { r.innerHTML = cartoesResultado(); ligarDobras(); } }, 200));
 }
 
 function viewFixos() {
@@ -1782,7 +1784,7 @@ function onClick(e) {
     case 'olho': S.ocultar = !S.ocultar; localStorage.setItem('ocultar-valores', S.ocultar ? '1' : ''); el.innerHTML = svg(OLHO[S.ocultar ? 1 : 0]); render(); break;
     case 'dobra': { const sec = el.closest('section'); const f = !sec.classList.contains('fechada'); sec.classList.toggle('fechada', f); f ? DOBRAS.add(v) : DOBRAS.delete(v); localStorage.setItem('inicio-fechados', JSON.stringify([...DOBRAS])); break; }
     case 'conc-filtro': S.concFiltro = v; render(); break;
-    case 'cartao-ordem': S.cardOrdem = v; { const r = $('#cartoes-res'); if (r) r.innerHTML = cartoesResultado(); } document.querySelectorAll('[data-action="cartao-ordem"]').forEach(x => x.classList.toggle('on', x.dataset.v === v)); break;
+    case 'cartao-ordem': S.cardOrdem = v; { const r = $('#cartoes-res'); if (r) { r.innerHTML = cartoesResultado(); ligarDobras(); } } document.querySelectorAll('[data-action="cartao-ordem"]').forEach(x => x.classList.toggle('on', x.dataset.v === v)); break;
     case 'conc-aba': S.concAba = v; S.concFiltro = 'todos'; S.concCartao = ''; render(); scrollTo(0, 0); break;
     case 'conc-cartao': S.view = 'conciliar'; S.concAba = 'cartao'; S.concCartao = id || ''; S.concFiltro = 'todos'; render(); scrollTo(0, 0); break;
     case 'ver-cartao': S.view = 'agenda'; S.agenda = 'cartoes'; render(); setTimeout(() => { const el = document.getElementById('cartao-' + id); if (el) { el.scrollIntoView({ block: 'start' }); scrollBy(0, -70); } }, 30); break;

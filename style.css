@@ -375,3 +375,7 @@ html, body { overflow-x: clip; }
 .ben-lista > summary::-webkit-details-marker { display: none; }
 .ben-lista > summary::after { content: '▾'; float: right; transition: transform .15s; }
 .ben-lista:not([open]) > summary::after { transform: rotate(-90deg); }
+
+/* ícone de apartamento no topo, antes do nome da casa */
+.brand .brand-ico { flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--accent); color: #fff; }
+.brand .brand-ico svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
