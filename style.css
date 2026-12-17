@@ -393,3 +393,23 @@ html, body { overflow-x: clip; }
 /* Cartões: nome do cartão em cima, fechamento e vencimento embaixo */
 .row.cart-head { flex-direction: column; align-items: flex-start; gap: .2rem; }
 .row.cart-head > small { padding-left: 42px; }
+
+/* Conciliar mais enxuto */
+.concil { padding: .65rem 0; }
+.concil .cab strong { font-size: .95rem; line-height: 1.25; }
+.concil .cab small { font-size: .76rem; line-height: 1.35; }
+.concil .cab small.sug { display: inline-block; margin-top: .25rem; padding: .1rem .45rem; border-radius: 999px; background: var(--accent-bg); color: var(--accent-2); font-size: .74rem; }
+.concil .row + .row { margin-top: .45rem; }
+.concil .row > button { min-height: 40px; }
+.concil select { min-height: 40px; padding-top: .45rem; padding-bottom: .45rem; font-size: .92rem; }
+.concil .prev-sel { margin-top: .45rem; font-size: .76rem; }
+.concil details.mais-op { margin-top: .4rem; }
+.concil details.mais-op > summary { font-size: .76rem; color: var(--muted); cursor: pointer; }
+.concil details.mais-op[open] > summary { margin-bottom: .35rem; }
+.concil details.mais-op label { display: block; margin-top: .35rem; }
+.concil details.itens { margin-top: .35rem; }
+.chips:has([data-action="conc-filtro"]) { flex-wrap: nowrap; overflow-x: auto; }
+.chips [data-action="conc-filtro"] { white-space: nowrap; }
+.chips:has([data-action="conc-filtro"]) { scrollbar-width: none; gap: .35rem; }
+.chips:has([data-action="conc-filtro"])::-webkit-scrollbar { display: none; }
+.chips [data-action="conc-filtro"] { padding: .35rem .7rem; font-size: .82rem; }

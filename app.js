@@ -324,6 +324,12 @@ function invoices(card, extra = []) {
 }
 const STATUS_FAT = { aberta: 'Aberta', fechada: 'Fechada', paga: 'Paga', vencida: 'Vencida' };
 
+// "Compra no débito|DROGA RAPHAEL" -> { t: 'DROGA RAPHAEL', tipo: 'Compra no débito' }
+function tituloLanc(desc) {
+  const d = String(desc || ''), p = d.split(/\s*\|\s*|\s+-\s+/).map(x => x.trim()).filter(Boolean);
+  if (p.length > 1 && /^(compra|pagamento|transfer|pix|d[eé]bito|boleto|saque|dep[oó]sito)/i.test(p[0])) return { t: p[1], tipo: p[0] };
+  return { t: d, tipo: '' };
+}
 function txRow(t, extra = '') {
   const a = accById(t.account_id) || {};
   const badges = [
@@ -643,17 +649,19 @@ function viewConciliar() {
     const fechado = S.concRecolhido && !S.concAbertos.has(g.key + Math.sign(g.total));
     const cands = g.cands, pre = g.pre;
     const catIni = g.sugestao?.category || t0.category || pre?.category || '';
+    const tit = tituloLanc(t0.description);
     return `<form class="concil${fechado ? ' fechado' : ''}" data-grupo="${i}">
-      <div class="row cab" data-action="conc-abre" data-v="${esc(g.key + Math.sign(g.total))}"><div class="lead">${iconeTx({ ...t0, category: g.sugestao?.category || t0.category }, a)}<div><strong>${esc(t0.description)}</strong>
-        <small>${n > 1 ? `<b>${n} lançamentos</b> · ` : ''}${datas} · ${esc(a.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(a.owner_id)) : ''}</small></div></div>
+      <div class="row cab" data-action="conc-abre" data-v="${esc(g.key + Math.sign(g.total))}"><div class="lead">${iconeTx({ ...t0, category: g.sugestao?.category || t0.category }, a)}<div><strong>${esc(tit.t)}</strong>
+        <small>${n > 1 ? `<b>${n}×</b> · ` : ''}${datas}${tit.tipo ? ' · ' + esc(tit.tipo) : ''} · ${esc(a.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(a.owner_id)) : ''}</small>
+        ${g.sugestao && !fechado ? `<small class="sug" title="${esc(FONTE_SUG[g.sugestao.fonte] || '')}">✨ ${esc(g.sugestao.category)}</small>` : ''}</div></div>
         <b class="${g.total < 0 ? 'neg' : 'pos'}">${money(g.total)}${fechado ? `<small class="sug-mini">${g.sugestao ? esc(g.sugestao.category) : 'sem sugestão'}</small>` : ''}</b></div>
-      ${g.sugestao ? `<p class="sug">Sugestão: <b>${esc(g.sugestao.category)}</b> · ${FONTE_SUG[g.sugestao.fonte] || ''}</p>` : ''}
       ${cands.length ? `<label class="prev-sel">${t0.amount > 0 ? 'É o recebimento de' : 'É o pagamento de'}<select name="prev">
         <option value="">— nenhum (só classificar) —</option>${cands.map(p => `<option value="${p.id}" ${pre && pre.id === p.id ? 'selected' : ''}>${esc(p.description)} · ${L.fmtDate(p.date)} · ${money(p.amount)}</option>`).join('')}</select></label>` : ''}
       <div class="row">${catSelect({ value: catIni, tipo: t0.amount > 0 ? 'receita' : 'gasto', required: !cands.length, vazio: cands.length ? 'Categoria do previsto' : 'Escolha a categoria' })}
       <button class="primary small">${n > 1 ? `Conciliar ${n}` : 'Conciliar'}</button></div>
-      ${S.projects.length ? `<div class="row"><select name="proj">${projOptions(t0.project_id)}</select></div>` : ''}
-      ${g.key && !g.key.includes('-') ? `<label class="check"><input type="checkbox" name="lembrar" checked> Fazer sozinho nas próximas vezes</label>` : ''}
+      ${S.projects.length || (g.key && !g.key.includes('-')) ? `<details class="mais-op"><summary>mais opções</summary>
+        ${S.projects.length ? `<label class="small muted">Obra<select name="proj">${projOptions(t0.project_id)}</select></label>` : ''}
+        ${g.key && !g.key.includes('-') ? `<label class="check"><input type="checkbox" name="lembrar" checked> Fazer sozinho nas próximas vezes</label>` : ''}</details>` : ''}
       ${n > 1 ? `<details class="itens"><summary>ver os ${n}</summary><ul class="txlist">${g.itens.map(t => `<li class="tx" data-action="edit" data-id="${t.id}"><div class="tx-main"><strong>${esc(t.description)}</strong><small>${L.fmtDate(t.date)}</small></div><div class="amt ${t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</div></li>`).join('')}</ul></details>` : ''}
     </form>`;
   };
