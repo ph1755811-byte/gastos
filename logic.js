@@ -206,7 +206,7 @@ export function planImport(rows, txs, accountId, rules) {
   return rows.map(row => {
     if (ext.has(row.external_id)) return { type: 'dup', row };
     const key = merchantKey(row.description);
-    const cat = ruleMap.get(key) || (/pagamento (d[aeo] )?fatura|pagamento recebido/i.test(row.description) ? 'Pagamento de fatura' : null);
+    const cat = (row.amount < 0 && SALDO_ROLADO.test(row.description || '') ? 'Pagamento de fatura' : null) || ruleMap.get(key) || (/pagamento (d[aeo] )?fatura|pagamento recebido/i.test(row.description) ? 'Pagamento de fatura' : null);
     const tx = findMatch(row, txs.filter(t => !used.has(t.id)), accountId);
     if (tx) { used.add(tx.id); return { type: 'match', row, tx, key, cat }; }
     return { type: 'new', row, key, cat };
@@ -707,6 +707,7 @@ function sugerirCategoria0(t, ctx = {}) {
   const key = t.merchant_key || merchantKey(t.description);
   const existe = c => c && (MOVIMENTACOES.includes(c) || !ctx.categorias || ctx.categorias.includes(c) || ctx.categorias.includes(nomeNaCasa(c, ctx.categorias)));
   // padrão fixo da família: vale antes de regra e histórico
+  if (t.amount < 0 && SALDO_ROLADO.test(t.description || '')) return { category: 'Pagamento de fatura', fonte: 'movimentação' };
   const fixo = t.amount < 0 && !pessoaDoPix(t.description) ? categoriaFixa(t.description, ctx.categorias) : null;
   if (fixo) return { category: fixo, fonte: 'padrão' };
   const r = ctx.rules?.get(key); if (existe(r)) return { category: r, fonte: 'regra' };
@@ -957,6 +958,9 @@ export function categoriaPorLoja(desc) {
   for (const [re, c] of RADICAIS) if (re.test(n)) return c;
   return null;
 }
+// saldo que o banco repassa de uma fatura para a outra (atraso, saldo anterior, fatura parcelada):
+// repete compras que já foram contadas, então é movimentação, não gasto
+export const SALDO_ROLADO = /^\s*(saldo em atraso|saldo anterior|saldo da fatura anterior|parcelamento de fatura)\b/i;
 // </classificador>
 
 // ---------- aprendizado por palavras: o que vocês já classificaram ensina nomes parecidos ----------

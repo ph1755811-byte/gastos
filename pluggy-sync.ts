@@ -190,6 +190,9 @@ export function categoriaPorLoja(desc) {
   for (const [re, c] of RADICAIS) if (re.test(n)) return c;
   return null;
 }
+// saldo que o banco repassa de uma fatura para a outra (atraso, saldo anterior, fatura parcelada):
+// repete compras que já foram contadas, então é movimentação, não gasto
+export const SALDO_ROLADO = /^\s*(saldo em atraso|saldo anterior|saldo da fatura anterior|parcelamento de fatura)\b/i;
 // </classificador>
 
 const normCat = (s) => semAcento(s).replace(/\s+/g, ' ').trim();
@@ -205,6 +208,7 @@ export function categorizar(desc, pluggyCat, opType, rules, categorias = null, a
 }
 function categorizar0(desc, pluggyCat, opType, rules, categorias = null, amount = -1) {
   const k = merchantKey(desc);
+  if (amount < 0 && SALDO_ROLADO.test(desc || '')) return 'Pagamento de fatura';
   const fixo = amount < 0 ? categoriaFixa(desc, categorias) : null;
   if (fixo) return fixo;
   if (rules.has(k)) return rules.get(k);
