@@ -101,6 +101,9 @@ export function invoiceFor(iso, closing, due) {
   const dueMk = due <= closing ? addMonthKey(closeMk, 1) : closeMk;
   return invoiceByKey(dueMk, closing, due);
 }
+/** Mês de gasto de uma compra no cartão: o mês do meio do ciclo da fatura dela (fechamento − 15 dias).
+ *  Assim o gasto do mês bate com a fatura (ex.: fecha dia 3 → compras de 03/12 a 02/01 contam em dezembro). */
+export function competenciaCartao(iso, closing, due) { return monthKey(addDays(invoiceFor(iso, closing, due).closeDate, -15)); }
 /** A fatura é identificada pelo mês de vencimento ("2026-12"). */
 export function invoiceByKey(key, closing, due) {
   const closeMk = due <= closing ? addMonthKey(key, -1) : key;
@@ -206,7 +209,7 @@ export function planImport(rows, txs, accountId, rules) {
   return rows.map(row => {
     if (ext.has(row.external_id)) return { type: 'dup', row };
     const key = merchantKey(row.description);
-    const cat = (row.amount < 0 && SALDO_ROLADO.test(row.description || '') ? 'Pagamento de fatura' : null) || ruleMap.get(key) || (/pagamento (d[aeo] )?fatura|pagamento recebido/i.test(row.description) ? 'Pagamento de fatura' : null);
+    const cat = (SALDO_ROLADO.test(row.description || '') ? 'Pagamento de fatura' : null) || ruleMap.get(key) || (/pagamento (d[aeo] )?fatura|pagamento recebido/i.test(row.description) ? 'Pagamento de fatura' : null);
     const tx = findMatch(row, txs.filter(t => !used.has(t.id)), accountId);
     if (tx) { used.add(tx.id); return { type: 'match', row, tx, key, cat }; }
     return { type: 'new', row, key, cat };
@@ -707,7 +710,7 @@ function sugerirCategoria0(t, ctx = {}) {
   const key = t.merchant_key || merchantKey(t.description);
   const existe = c => c && (MOVIMENTACOES.includes(c) || !ctx.categorias || ctx.categorias.includes(c) || ctx.categorias.includes(nomeNaCasa(c, ctx.categorias)));
   // padrão fixo da família: vale antes de regra e histórico
-  if (t.amount < 0 && SALDO_ROLADO.test(t.description || '')) return { category: 'Pagamento de fatura', fonte: 'movimentação' };
+  if (SALDO_ROLADO.test(t.description || '')) return { category: 'Pagamento de fatura', fonte: 'movimentação' };
   const fixo = t.amount < 0 && !pessoaDoPix(t.description) ? categoriaFixa(t.description, ctx.categorias) : null;
   if (fixo) return { category: fixo, fonte: 'padrão' };
   const r = ctx.rules?.get(key); if (existe(r)) return { category: r, fonte: 'regra' };
@@ -959,8 +962,9 @@ export function categoriaPorLoja(desc) {
   return null;
 }
 // saldo que o banco repassa de uma fatura para a outra (atraso, saldo anterior, fatura parcelada):
-// repete compras que já foram contadas, então é movimentação, não gasto
-export const SALDO_ROLADO = /^\s*(saldo em atraso|saldo anterior|saldo da fatura anterior|parcelamento de fatura)\b/i;
+// repete compras que já foram contadas, então é movimentação, não gasto. O "Crédito de atraso" é o par dele
+// (fecha a fatura antiga) e também não é pagamento nem estorno.
+export const SALDO_ROLADO = /^\s*(saldo em atraso|saldo anterior|saldo da fatura anterior|parcelamento de fatura|cr[eé]dito de atraso)/i;
 // </classificador>
 
 // ---------- aprendizado por palavras: o que vocês já classificaram ensina nomes parecidos ----------

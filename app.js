@@ -296,7 +296,7 @@ function invoices(card, extra = []) {
   get(L.invoiceFor(L.todayISO(), cl, du).key);
   for (const t of [...S.transactions, ...extra]) {
     if (t.account_id !== card.id) continue;
-    if (t.amount > 0 && (t.invoice_ref || t.category === 'Pagamento de fatura')) {
+    if (t.amount > 0 && (t.invoice_ref || (t.category === 'Pagamento de fatura' && !L.SALDO_ROLADO.test(t.description || '')))) {
       const o = get(t.invoice_ref || L.addMonthKey(L.invoiceFor(t.date, cl, du).key, -1)); o.paid += t.amount; o.payments.push(t);
     } else { const o = get(L.invoiceFor(t.date, cl, du).key); o.total -= t.amount; o.items.push(t); }
   }
@@ -451,13 +451,13 @@ function kpiModal(qual) {
   const top = k.cats.slice(0, 4).map(([c, v]) => linha(esc(c), money(v), '', -1)).join('');
   const html = {
     gastos: `<h2>Gastos em ${k.nomeMes}</h2>
-      <p class="small">Tudo o que saiu das contas <b>e</b> do cartão com data em ${k.nomeMes}, já pago ou conciliado. Compras no cartão contam na <b>data da compra</b>, não no vencimento da fatura.</p>
+      <p class="small">Tudo o que saiu das contas <b>e</b> do cartão em ${k.nomeMes}, já pago ou conciliado, <b>menos as entradas da mesma categoria</b> (estorno, devolução, reembolso). As compras no cartão contam pela <b>fatura</b> (de um fechamento ao outro), então o cartão bate com o valor da fatura.</p>
       <div class="conta">${top}${k.cats.length > 4 ? linha(`outras ${k.cats.length - 4} categorias`, money(L.round2(k.totGasto - sum(k.cats.slice(0, 4).map(c => c[1])))), '', -1) : ''}${linha('Total', money(k.totGasto), 'tot', -1)}</div>
       ${k.agendadoMes ? `<p class="small muted">Ainda faltam <b>${money(k.agendadoMes)}</b> agendados para este mês (fixos e contas a pagar). Eles não estão no total até serem pagos.</p>` : ''}
       ${k.totAnt ? `<p class="small muted">No mês anterior foram ${money(k.totAnt)}.</p>` : ''}
       <p class="small muted">Não contam como gasto: transferência entre contas, pagamento de fatura (as compras já contaram) e investimentos.</p>`,
     entradas: `<h2>Entradas em ${k.nomeMes}</h2>
-      <p class="small">Dinheiro que entrou nas suas <b>contas</b> com data em ${k.nomeMes}: salário, adiantamento, vale-transporte, reembolsos, rendimentos…</p>
+      <p class="small">Dinheiro que entrou nas suas <b>contas</b> com data em ${k.nomeMes}: salário, adiantamento, vale-transporte, rendimentos… Entrada numa categoria de gasto (um estorno no Mercado, por exemplo) não entra aqui: ela já abate o gasto dessa categoria.</p>
       <div class="conta">${linha('Total', money(k.entradas), 'tot', k.entradas)}</div>
       <p class="small muted">Não contam: transferência entre as suas próprias contas e valores ainda só previstos (o salário do dia 30, por exemplo, entra quando cair no banco).</p>`,
     resultado: `<h2>Sobra de ${k.nomeMes}</h2>
@@ -493,12 +493,25 @@ function viewInicio() {
 
   // números do mês escolhido no seletor (padrão: mês atual)
   const sel = S.inicioMes || mk, atual = sel === mk;
-  const gastosDoMes = k => { const o = {}; for (const t of tx) if (L.monthKey(t.date) === k && t.status !== 'previsto' && !L.NAO_GASTO.has(t.category) && t.amount < 0) o[t.category || 'Sem categoria'] = (o[t.category || 'Sem categoria'] || 0) - t.amount; return o; };
+  // Gasto por categoria = saídas − entradas da categoria (estorno, devolução, reembolso).
+  // Conta: pela data. Cartão: pelo mês da fatura (fechamento a fechamento), igual à fatura,
+  // para o gasto de cartão do mês bater com o valor da fatura.
+  const catGasto = new Set(catNomes('gasto'));
+  const mesGasto = t => { const a = accById(t.account_id); return a?.kind === 'cartao' ? L.competenciaCartao(t.date, a.closing_day || 1, a.due_day || 8) : L.monthKey(t.date); };
+  const entradaQueAbate = t => t.amount > 0 && (catGasto.has(t.category) || (accById(t.account_id)?.kind === 'cartao' && !!t.category));
+  const gastosDoMes = k => { const o = {};
+    for (const t of tx) {
+      if (t.status === 'previsto' || L.NAO_GASTO.has(t.category) || mesGasto(t) !== k) continue;
+      if (t.amount > 0 && !entradaQueAbate(t)) continue;
+      const c = t.category || 'Sem categoria'; o[c] = (o[c] || 0) - t.amount;
+    }
+    for (const c of Object.keys(o)) { o[c] = L.round2(o[c]); if (o[c] <= 0.004) delete o[c]; }
+    return o; };
   const porCat = gastosDoMes(sel), antCat = gastosDoMes(L.addMonthKey(sel, -1));
   const cats = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
   const totGasto = L.round2(sum(cats.map(c => c[1]))), maxCat = cats[0]?.[1] || 1;
   const totAnt = L.round2(sum(Object.values(antCat)));
-  const entradas = L.round2(sum(tx.filter(t => L.monthKey(t.date) === sel && t.status !== 'previsto' && !L.NAO_GASTO.has(t.category) && t.amount > 0 && contaIds.has(t.account_id)).map(t => t.amount)));
+  const entradas = L.round2(sum(tx.filter(t => L.monthKey(t.date) === sel && t.status !== 'previsto' && !L.NAO_GASTO.has(t.category) && t.amount > 0 && contaIds.has(t.account_id) && !catGasto.has(t.category)).map(t => t.amount)));   // entrada em categoria de gasto já abate o gasto
   const agendadoMes = atual ? L.round2(-sum(tx.filter(t => L.monthKey(t.date) === sel && t.status === 'previsto' && t.amount < 0 && !L.NAO_GASTO.has(t.category)).map(t => t.amount))) : 0;
   const nomeMes = L.monthLabel(sel).split(' ')[0];
   const alerts = atual ? currentAlerts() : [];
