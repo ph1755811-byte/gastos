@@ -76,6 +76,120 @@ export function categoriaFixa(desc, categorias) {
   if (!categorias || categorias.includes(alvo)) return alvo;
   return categorias.find((c) => apelidos.some((a) => semAcento(c).includes(a))) || null;
 }
+// <classificador> — este bloco é copiado igual para a função pluggy-sync (não use nada de fora dele)
+const semAcentoC = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const SEPARADOR_DESC = /\s+-\s+|\s*\|\s*/;
+/** Nome da pessoa num Pix/transferência do Nubank ("Transferência enviada pelo Pix - FULANO - ..." ou "...pelo Pix|FULANO"). */
+export function pessoaDoPix(desc) {
+  const d = String(desc || '');
+  if (!/\b(transfer[eê]ncia|pix|ted|doc)\b/i.test(d)) return null;
+  const partes = d.split(SEPARADOR_DESC).map(x => x.trim());
+  return partes.length >= 2 && /[a-z]/i.test(partes[1]) ? partes[1] : null;
+}
+// tipo do lançamento que o banco põe antes do nome
+const TIPOS_LANC = /^(compra (no|de) (debito|credito)|compra|pagamento (efetuado|de boleto|boleto)?|pagamento|transferencia (enviada|recebida)( pelo pix)?|pix (enviado|recebido)|debito automatico|boleto)$/;
+// prefixos de maquininha / intermediador e sufixos que não ajudam a achar a loja
+const PREFIXOS_MAQ = /^(mp|mercadopago|pag|pg|pgto|ec|sumup|sum|ifd|pagseguro|ps|stone|cielo|getnet|rede|picpay|ppro|dl|ebanx|paypal|htm|hotmart|ame|cw|lj)\s*\*\s*/;
+const RUIDO_LOJA = /\b(ltda|me|epp|eireli|s ?\/? ?a|sa|cia|comercio de|com de|com|ind|lj|loja|filial|unid|unidade|br|bra|brasil|sao paulo|sp|rj|go|mg|df)\b|\b(lj)?\d+\b/g;
+/** "Compra no débito|MP *YURIFRUTARIA LJ22" -> "yurifrutaria" (nome da loja, sem acento, sem códigos) */
+export function nomeLoja(desc) {
+  const partes = String(desc || '').split(SEPARADOR_DESC).map(x => semAcentoC(x).trim()).filter(Boolean);
+  let n = partes.length > 1 && TIPOS_LANC.test(partes[0]) ? partes[1] : partes.length > 1 ? partes.slice(0, 2).join(' ') : (partes[0] || '');
+  n = n.replace(PREFIXOS_MAQ, '').replace(/\*/g, ' ').replace(RUIDO_LOJA, ' ').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  return n;
+}
+export const DICIONARIO = [
+  [/\b(uber ?eats|ifood|ifd|rappi|ze delivery|keeta|aiqfome|james delivery)\b/, 'Delivery'],
+  [/\b(uber|99 ?(app|pop|taxi|tecnologia)|99app|cabify|indriver|taxi)\b/, 'Uber e táxi'],
+  [/\b(netflix|spotify|disney|hbo|max\.com|globoplay|prime video|primevideo|youtube|deezer|paramount|crunchyroll|apple tv|telecine|star\+)\b/, 'Streaming'],
+  [/\b(apple\.com|icloud|google (one|storage|play)|microsoft|openai|chatgpt|anthropic|claude\.ai|canva|dropbox|adobe|amazon prime|kindle unlimited)\b/, 'Assinaturas'],
+  [/\b(drogasil|droga ?raia|raia|pague menos|panvel|drogaria|farmacia|pacheco|ultrafarma|onofre|drogao|nissei)\b/, 'Farmácia'],
+  [/\b(carrefour|assai|atacadao|pao de acucar|extra|supermercado|supermerc|mercado(?! ?(livre|pago))|mercadinho|hortifruti|sacolao|sams club|oxxo|dia brasil|big bompreco|savegnago|guanabara|zaffari|condor|tenda atacado|fort atacadista)\b/, 'Mercado'],
+  [/\b(padaria|panificadora|confeitaria)\b/, 'Padaria'],
+  [/\b(acougue|casa de carnes|boutique de carnes)\b/, 'Açougue'],
+  [/\b(starbucks|cafeteria|cafe|coffee|kopenhagen|cacau show|sorveteria|lanchonete|pastelaria)\b/, 'Lanches e café'],
+  [/\b(mc ?donalds|burger king|bk brasil|subway|outback|habibs|giraffas|coco bambu|madero|spoleto|china in box|kfc|pizza|pizzaria|restaurante|churrascaria|sushi|hamburgueria|bistro|cantina)\b/, 'Restaurantes'],
+  [/\b(bar|boteco|choperia|cervejaria|pub)\b/, 'Bares'],
+  [/\b(posto|shell|ipiranga|petrobras|br mania|auto posto|combustivel|gasolina|ale combust|raizen)\b/, 'Combustível'],
+  [/\b(sem parar|veloe|conectcar|move mais|estapar|estacionamento|pedagio|parking|zona azul)\b/, 'Estacionamento e pedágio'],
+  [/\b(oficina|auto pecas|autopecas|borracharia|lava ?jato|lava rapido|mecanica|pneus)\b/, 'Manutenção do carro'],
+  [/\b(detran|ipva|licenciamento)\b/, 'IPVA e licenciamento'],
+  [/\b(vivo|claro|tim|oi movel|telefonica|recarga)\b/, 'Celular'],
+  [/\b(net virtua|fibra|internet|provedor|desktop sa|brisanet|algar)\b/, 'Internet'],
+  [/\b(cemig|enel|cpfl|copel|light sa|neoenergia|coelba|celpe|cosern|equatorial|energisa|elektro|celesc|rge|energia eletrica)\b/, 'Energia'],
+  [/\b(sabesp|copasa|sanepar|embasa|cedae|aguas do|saneamento|compesa|caesb|cagece)\b/, 'Água'],
+  [/\b(comgas|naturgy|ultragaz|liquigas|supergasbras|gas)\b/, 'Gás'],
+  [/\b(condominio)\b/, 'Condomínio'],
+  [/\b(aluguel|imobiliaria|quinto andar|quintoandar)\b/, 'Aluguel'],
+  [/\b(iptu)\b/, 'IPTU'],
+  [/\b(smart ?fit|bluefit|bodytech|selfit|gympass|wellhub|totalpass|academia|crossfit|pilates)\b/, 'Academia'],
+  [/\b(unimed|amil|bradesco saude|sulamerica|hapvida|notredame|plano de saude|porto saude)\b/, 'Plano de saúde'],
+  [/\b(odonto|dentista|clinica odonto|ortodont)\b/, 'Dentista'],
+  [/\b(hospital|clinica|laboratorio|lab |exame|consulta|medic|fleury|dasa|hermes pardini|psicolog|fisioterap)\b/, 'Saúde'],
+  [/\b(boticario|natura|sephora|avon|eudora|salao|barbearia|cabeleireir|manicure|estetica|beleza)\b/, 'Beleza e cuidados'],
+  [/\b(petz|cobasi|petshop|pet shop|veterinari|racao|petlove)\b/, 'Pets'],
+  [/\b(renner|c&a|cea|riachuelo|zara|centauro|nike|adidas|netshoes|havaianas|hering|marisa|youcom|shein|calcados|sapataria)\b/, 'Vestuário'],
+  [/\b(kabum|fast shop|samsung|apple store|dell|lenovo|pichau|terabyte)\b/, 'Eletrônicos'],
+  [/\b(leroy|telhanorte|c&c|cec|obramax|madeireira|deposito|material de construcao|materiais de construcao|casa do construtor|tintas|ferragens|cimento)\b/, 'Material de construção'],
+  [/\b(tok ?stok|tokstok|madeira ?madeira|mobly|ikea|etna|moveis|marcenaria|planejados)\b/, 'Móveis e planejados'],
+  [/\b(camicado|casa ?e ?video|havan|decor)\b/, 'Casa e decoração'],
+  [/\b(mercado ?livre|mercadolivre|amazon|amzn|shopee|magalu|magazine luiza|americanas|aliexpress|temu|casas bahia|ponto frio|submarino|olist)\b/, 'Compras'],
+  [/\b(latam|gol linhas|voegol|azul linhas|voeazul|airbnb|booking|decolar|hotel|pousada|hostel|123 ?milhas|maxmilhas|cvc|rodoviaria|buser|clickbus)\b/, 'Viagem'],
+  [/\b(cinema|cinemark|ingresso|sympla|eventim|ticket|teatro|show|parque)\b/, 'Lazer'],
+  [/\b(escola|colegio|faculdade|universidade|mensalidade escolar)\b/, 'Escola'],
+  [/\b(curso|udemy|alura|hotmart|coursera|duolingo|livraria|saraiva)\b/, 'Cursos'],
+  [/\b(creche|bercario|fralda)\b/, 'Creche e babá'],
+  [/\b(infantil|brinquedo|brinquedos|ri happy|pbkids|baby|bebe)\b/, 'Filhos'],
+  [/\b(diarista|faxina|faxineira|passadeira)\b/, 'Diarista'],
+  [/\b(pedreiro|encanador|eletricista|pintor|gesseiro|azulejista|serralheiro|vidraceiro|marceneiro|servente|mao de obra)\b/, 'Mão de obra'],
+  [/\b(igreja|paroquia|dizimo|dizimos|oferta|ofertas|congregacao|assembleia de deus|ministerio)\b/, 'Dízimos e ofertas'],
+  [/\b(doacao|doacoes|vakinha|vaquinha|abrinq|unicef|msf|medicos sem fronteiras|cruz vermelha|apoia\.se|catarse)\b/, 'Doações'],
+  [/\b(seguro|seguradora|porto seguro|azul seguros|tokio marine|mapfre|allianz)\b/, 'Seguros'],
+  [/\b(tarifa|anuidade|pacote de servicos|cesta de servicos)\b/, 'Tarifas bancárias'],
+  [/\b(juros|multa|iof|encargos|mora)\b/, 'Juros e multas'],
+  [/\b(darf|gps|das |simples nacional|receita federal|imposto|tributo)\b/, 'Impostos e taxas'],
+  [/\b(emprestimo|financiamento|consorcio|parcela do contrato)\b/, 'Empréstimos e financiamentos'],
+];
+
+// pedaços de palavra (nomes abreviados ou grudados, como "PADAR E CONFE", "DROGA RAPHAEL", "YURIFRUTARIA")
+export const RADICAIS = [
+  [/(padar|panif|confeit|\bconfe\b|\bpaes\b|\bpao\b|biscoit)/, 'Padaria'],
+  [/(drog|farma|\bdrogs?\b|manipula)/, 'Farmácia'],
+  [/(frutar|hortifr|sacolao|verdur|quitand|\bfeira\b|frutas)/, 'Hortifruti'],
+  [/(acoug|carnes|frigorif|\bcasa de carne)/, 'Açougue'],
+  [/(supermerc|mercad(?!o ?(livre|pago))|mercear|armazem|atacad|emporio|condiment|distribuidora|minimerc|\bmerc\b)/, 'Mercado'],
+  [/(marmit|restaur|\brest\b|churrasc|pizz|burger|hamburg|espetin|self ?service|buffet|cozinha|grill|sushi|temaki|comida|refeic|\bbistro|lanchonete|bar e rest)/, 'Restaurantes'],
+  [/(salgad|lanch|pastel|caldo de cana|\bacai|sorvet|gelat|doceria|\bdoces\b|cafeter|\bcafe\b|bombonier|conveniencia|tapioca|\bcoxinha)/, 'Lanches e café'],
+  [/(\bbar\b|boteco|choper|cervej|adega|tabacaria)/, 'Bares'],
+  [/(\bposto\b|auto posto|combust|\bgas station)/, 'Combustível'],
+  [/(estacion|\bpark|pedagio)/, 'Estacionamento e pedágio'],
+  [/(petshop|pet shop|agropet|\bpet\b|racao|veterin)/, 'Pets'],
+  [/(barbear|cabelei|salao|manicure|estetic|cosmetic|perfum)/, 'Beleza e cuidados'],
+  [/(otica|oculos|clinic|laborat|odonto|hospital|\bmed\b|medic)/, 'Saúde'],
+  [/(papelar|livrar)/, 'Educação'],
+  [/(roupa|modas|\bmoda\b|calcad|confecc|boutique|magazine)/, 'Vestuário'],
+  [/(material de constr|mat constr|madeir|ferrag|ferragist|eletrica|hidraulic|tintas|vidrac|marmor)/, 'Material de construção'],
+  [/(lava ?jato|auto pecas|autopecas|mecanic|borrach|pneu|oficina)/, 'Manutenção do carro'],
+];
+/** Só pelos pedaços de palavra do nome (para Pix: "GONCALVES MARMITEX" é restaurante; "UBER DO BRASIL" não é corrida). */
+export function categoriaPorRadical(desc) {
+  const n = ' ' + nomeLoja(desc) + ' ';
+  if (n.trim().length < 3) return null;
+  for (const [re, c] of RADICAIS) if (re.test(n)) return c;
+  return null;
+}
+/** Categoria pela loja: dicionário de marcas, depois pedaços de palavra. Para Pix, só pedaços de palavra. */
+export function categoriaPorLoja(desc) {
+  if (pessoaDoPix(desc)) return categoriaPorRadical(desc);
+  const d = ' ' + semAcentoC(String(desc || '').replace(/\|/g, ' - ')) + ' ';
+  for (const [re, c] of DICIONARIO) if (re.test(d)) return c;
+  const n = ' ' + nomeLoja(desc) + ' ';
+  if (n.trim().length < 3) return null;
+  for (const [re, c] of RADICAIS) if (re.test(n)) return c;
+  return null;
+}
+// </classificador>
+
 const normCat = (s) => semAcento(s).replace(/\s+/g, ' ').trim();
 const plurais = (n) => [n + 's', n + 'es', n.replace(/l$/, 'is'), n.replace(/ao$/, 'oes'), n.replace(/m$/, 'ns'), n.replace(/ao$/, 'aes')];
 /** O nome que a casa usa: "Restaurante" vira "Restaurantes" se só existir o plural (e vice-versa). */
@@ -92,6 +206,13 @@ function categorizar0(desc, pluggyCat, opType, rules, categorias = null, amount 
   const fixo = amount < 0 ? categoriaFixa(desc, categorias) : null;
   if (fixo) return fixo;
   if (rules.has(k)) return rules.get(k);
+  // loja reconhecida pelo nome (dicionário e pedaços de palavra); Pix para pessoa nunca
+  if (amount < 0) {
+    const loja = categoriaPorLoja(desc);
+    const temCat = (c) => !categorias || categorias.includes(nomeNaCasa(c, categorias));
+    if (loja && temCat(loja)) return loja;
+  }
+  if (amount > 0 && /empr[eé]stimo|cr[eé]dito pessoal|valor liberado/i.test(desc || '') && (!categorias || categorias.includes(nomeNaCasa('Empréstimo', categorias)))) return 'Empréstimo';
   if (opType === 'PAGAMENTO_FATURA' || /pagamento (d[aeo] )?fatura|pagamento recebido/i.test(desc || '')) return 'Pagamento de fatura';
   for (const [re, cat] of CATEGORIAS_PLUGGY) if (pluggyCat && re.test(pluggyCat)) return cat;
   return null;
@@ -111,6 +232,46 @@ export function converter(t, tipoConta) {
     pluggyCategory: t.category || null,
     operationType: t.operationType || null,
     installment: total > 1 && n ? `${n}/${total}` : null,
+  };
+}
+
+/** Dia do mês (1–31) de uma data do Pluggy, ou null. */
+export function diaDoMes(iso) { const d = dataBR(iso); return d ? Number(d.slice(8, 10)) : null; }
+
+/** Cartão do banco sem cartão no app: dados para criar o cartão no app. */
+export function novoCartao(pa) {
+  const nome = String(pa.name || 'Cartão').trim();
+  return { name: /nubank|nu pagamentos/i.test(nome) ? nome : `Nubank ${nome}`, kind: 'cartao', closing_day: diaDoMes(pa.closeDate), due_day: diaDoMes(pa.dueDate) };
+}
+
+/** Soma meses a uma data AAAA-MM-DD (mantém o dia, ou o último dia do mês). */
+export function addMeses(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1 + n, 1));
+  const ult = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(Math.min(d, ult))}`;
+}
+
+/** Empréstimo do Pluggy -> linha da tabela loans (null se já quitado). */
+export function converterEmprestimo(l) {
+  const inst = l.installments || {};
+  const total = Number(inst.totalNumberOfInstallments) || null, pagas = Number(inst.paidInstallments) || 0;
+  const saldo = l.payments?.contractOutstandingBalance != null ? Number(l.payments.contractOutstandingBalance) : null;
+  const restante = l.totalRemainingAmount != null ? Number(l.totalRemainingAmount) : null;
+  if ((total && pagas >= total) || (saldo === 0 && !restante)) return null;
+  const primeira = dataBR(l.firstInstallmentDueDate);
+  const mensal = !l.installmentPeriodicity || l.installmentPeriodicity === 'MONTHLY';
+  return {
+    external_id: 'pluggy:' + l.id,
+    nome: l.productName || l.type || 'Empréstimo',
+    contrato: l.contractAmount != null ? round2(l.contractAmount) : null,
+    saldo: saldo != null ? round2(saldo) : null,
+    restante: restante != null ? round2(restante) : null,
+    parcela: l.nextInstallmentAmount != null ? round2(l.nextInstallmentAmount) : null,
+    pagas, total,
+    atrasadas: Number(inst.pastDueInstallments) || 0,
+    proxima: primeira && mensal ? addMeses(primeira, pagas) : null,
+    fim: dataBR(l.dueDate),
   };
 }
 
@@ -203,7 +364,7 @@ async function sincronizarPessoa(sql, link) {
   if (!seg) throw new Error('Client Secret não encontrado');
   const { apiKey } = await pluggy('/auth', null, { method: 'POST', body: JSON.stringify({ clientId: link.client_id, clientSecret: seg.decrypted_secret }) });
 
-  const avisos = [], contasPluggy = [];
+  const avisos = [], contasPluggy = [], emprestimos = [];
   let bancoEm = null; // quando o Meu Pluggy buscou os dados no banco pela última vez
   for (const itemId of link.item_ids || []) {
     try {
@@ -213,19 +374,30 @@ async function sincronizarPessoa(sql, link) {
       if (item.status === 'LOGIN_ERROR' || item.error?.code === 'USER_AUTHORIZATION_EXPIRED')
         avisos.push('A autorização do Open Finance expirou: renove em dashboard.pluggy.ai (Conectar conta → MeuPluggy).');
       const acc = await pluggy(`/accounts?itemId=${itemId}`, apiKey);
-      for (const a of acc.results || []) contasPluggy.push({ id: a.id, itemId, name: a.marketingName || a.name, type: a.type, subtype: a.subtype, number: a.number, balance: a.balance });
+      for (const a of acc.results || []) contasPluggy.push({ id: a.id, itemId, name: a.marketingName || a.name, type: a.type, subtype: a.subtype, number: a.number, balance: a.balance,
+        closeDate: a.creditData?.balanceCloseDate || null, dueDate: a.creditData?.balanceDueDate || null });
+      try {
+        const lo = await pluggy(`/loans?itemId=${itemId}`, apiKey);
+        for (const l of lo.results || []) emprestimos.push(l);
+      } catch (e) { /* banco sem empréstimos ou sem permissão: segue */ }
     } catch (e) { avisos.push(`Conexão ${String(itemId).slice(0, 8)}…: ${e.message}`); }
   }
 
   const minhas = await sql`select id, name, kind, balance_at from accounts where owner_id = ${link.member_id} and household_id = ${link.household_id} and not archived`;
-  const mapa = { ...(link.account_map || {}) };
+  const mapa = { ...(link.account_map || {}) }, criados = [], novosIds = new Set();
   const ocupadas = new Set(Object.values(mapa));
   for (const pa of contasPluggy) {
     if (mapa[pa.id]) continue;
     if (pa.type === 'BANK' && pa.subtype && pa.subtype !== 'CHECKING_ACCOUNT') continue; // poupança: só se a pessoa vincular à mão
     const kind = pa.type === 'CREDIT' ? 'cartao' : 'conta';
     const livres = minhas.filter((a) => a.kind === kind && !ocupadas.has(a.id));
-    if (livres.length === 1) { mapa[pa.id] = livres[0].id; ocupadas.add(livres[0].id); }
+    if (livres.length === 1) { mapa[pa.id] = livres[0].id; ocupadas.add(livres[0].id); continue; }
+    // cartão do banco que não existe no app: cria o cartão e já liga
+    if (kind === 'cartao' && !livres.length) {
+      const c = novoCartao(pa);
+      const [nova] = await sql`insert into accounts ${sql({ ...c, household_id: link.household_id, owner_id: link.member_id })} returning id, name, kind, balance_at`;
+      minhas.push(nova); mapa[pa.id] = nova.id; ocupadas.add(nova.id); criados.push(c.name); novosIds.add(nova.id);
+    }
   }
 
   const rules = new Map((await sql`select merchant_key, category from rules where household_id = ${link.household_id}`).map((r) => [r.merchant_key, r.category]));
@@ -239,9 +411,10 @@ async function sincronizarPessoa(sql, link) {
   for (const pa of contasPluggy) {
     const appId = mapa[pa.id];
     if (!appId || !minhas.some((a) => a.id === appId)) continue;
-    const recebidas = (await transacoes(apiKey, pa.id, de, ate)).map((t) => converter(t, pa.type));
+    const desde = novosIds.has(appId) ? addDays(hoje, -90) : de;   // cartão recém-criado: traz os últimos 90 dias
+    const recebidas = (await transacoes(apiKey, pa.id, desde, ate)).map((t) => converter(t, pa.type));
     const existentes = (await sql`select id, date::text as date, amount::float8 as amount, status, source, external_id, category
-      from transactions where account_id = ${appId} and date >= ${addDays(de, -20)}`);
+      from transactions where account_id = ${appId} and date >= ${addDays(desde, -20)}`);
     const { updates, inserts } = reconciliar(recebidas, existentes, rules, categorias);
     for (const u of updates) { await sql`update transactions set ${sql(u.patch)} where id = ${u.id}`; if (u.patch.external_id) conciliados++; }
     if (inserts.length) {
@@ -266,14 +439,29 @@ async function sincronizarPessoa(sql, link) {
     }
   }
 
+  // empréstimos: guarda a situação de cada contrato (as parcelas debitadas já entram pela conta)
+  let nEmp = 0;
+  if (emprestimos.length || contasPluggy.length) {
+    try {
+      const rows = emprestimos.map(converterEmprestimo).filter(Boolean).map((r) => ({ ...r, household_id: link.household_id, owner_id: link.member_id, atualizado: new Date() }));
+      for (const r of rows) {
+        await sql`insert into loans ${sql(r)} on conflict (external_id) do update set ${sql(r, 'nome', 'contrato', 'saldo', 'restante', 'parcela', 'pagas', 'total', 'atrasadas', 'proxima', 'fim', 'atualizado')}`;
+      }
+      const vivos = rows.map((r) => r.external_id);
+      if (!avisos.length) await sql`delete from loans where owner_id = ${link.member_id} and not (external_id = any(${vivos}))`;
+      nEmp = rows.length;
+    } catch (e) { avisos.push('Empréstimos: ' + e.message); }
+  }
+
   const semVinculo = contasPluggy.filter((pa) => !mapa[pa.id]).length;
   const bancoTxt = bancoEm ? `Meu Pluggy atualizou o banco em ${new Date(bancoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}` : '';
-  const status = [`${novos} novo(s), ${conciliados} conciliado(s) com o que já existia`, bancoTxt, semVinculo ? `${semVinculo} conta(s) do banco sem vínculo — escolha em Mais → Open Finance` : '', ...avisos].filter(Boolean).join(' · ');
+  const status = [`${novos} novo(s), ${conciliados} conciliado(s) com o que já existia`, bancoTxt,
+    criados.length ? `cartão criado no app: ${criados.join(', ')}` : '', nEmp ? `${nEmp} empréstimo(s) em andamento` : '', semVinculo ? `${semVinculo} conta(s) do banco sem vínculo — escolha em Mais → Open Finance` : '', ...avisos].filter(Boolean).join(' · ');
   if (avisos.length && !contasPluggy.length)
     await sql`update pluggy_links set accounts = ${sql.json(contasPluggy)}, account_map = ${sql.json(mapa)}, last_status = ${status} where member_id = ${link.member_id}`;
   else
     await sql`update pluggy_links set accounts = ${sql.json(contasPluggy)}, account_map = ${sql.json(mapa)}, last_sync_at = now(), last_status = ${status} where member_id = ${link.member_id}`;
-  return { novos, conciliados, contas: contasPluggy.length, semVinculo, avisos, status, bancoEm };
+  return { novos, conciliados, contas: contasPluggy.length, semVinculo, avisos, status, bancoEm, criados, emprestimos: nEmp };
 }
 
 // ------------------------------------------------------------------ entrada HTTP

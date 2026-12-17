@@ -659,58 +659,6 @@ export function parseAssistente(texto, ctx) {
 // ---------- assistente conciliador ----------
 // Dicionário de lojas e palavras comuns em extratos brasileiros → categoria padrão.
 // A ordem importa: o primeiro que casar vence (mais específico primeiro).
-const DICIONARIO = [
-  [/\b(uber ?eats|ifood|ifd|rappi|ze delivery|keeta|aiqfome|james delivery)\b/, 'Delivery'],
-  [/\b(uber|99 ?(app|pop|taxi|tecnologia)|99app|cabify|indriver|taxi)\b/, 'Uber e táxi'],
-  [/\b(netflix|spotify|disney|hbo|max\.com|globoplay|prime video|primevideo|youtube|deezer|paramount|crunchyroll|apple tv|telecine|star\+)\b/, 'Streaming'],
-  [/\b(apple\.com|icloud|google (one|storage|play)|microsoft|openai|chatgpt|anthropic|claude\.ai|canva|dropbox|adobe|amazon prime|kindle unlimited)\b/, 'Assinaturas'],
-  [/\b(drogasil|droga ?raia|raia|pague menos|panvel|drogaria|farmacia|pacheco|ultrafarma|onofre|drogao|nissei)\b/, 'Farmácia'],
-  [/\b(carrefour|assai|atacadao|pao de acucar|extra|supermercado|supermerc|mercado(?! ?(livre|pago))|mercadinho|hortifruti|sacolao|sams club|oxxo|dia brasil|big bompreco|savegnago|guanabara|zaffari|condor|tenda atacado|fort atacadista)\b/, 'Mercado'],
-  [/\b(padaria|panificadora|confeitaria)\b/, 'Padaria'],
-  [/\b(acougue|casa de carnes|boutique de carnes)\b/, 'Açougue'],
-  [/\b(starbucks|cafeteria|cafe|coffee|kopenhagen|cacau show|sorveteria|lanchonete|pastelaria)\b/, 'Lanches e café'],
-  [/\b(mc ?donalds|burger king|bk brasil|subway|outback|habibs|giraffas|coco bambu|madero|spoleto|china in box|kfc|pizza|pizzaria|restaurante|churrascaria|sushi|hamburgueria|bistro|cantina)\b/, 'Restaurante'],
-  [/\b(bar|boteco|choperia|cervejaria|pub)\b/, 'Bares'],
-  [/\b(posto|shell|ipiranga|petrobras|br mania|auto posto|combustivel|gasolina|ale combust|raizen)\b/, 'Combustível'],
-  [/\b(sem parar|veloe|conectcar|move mais|estapar|estacionamento|pedagio|parking|zona azul)\b/, 'Estacionamento e pedágio'],
-  [/\b(oficina|auto pecas|autopecas|borracharia|lava ?jato|lava rapido|mecanica|pneus)\b/, 'Manutenção do carro'],
-  [/\b(detran|ipva|licenciamento)\b/, 'IPVA e licenciamento'],
-  [/\b(vivo|claro|tim|oi movel|telefonica|recarga)\b/, 'Celular'],
-  [/\b(net virtua|fibra|internet|provedor|desktop sa|brisanet|algar)\b/, 'Internet'],
-  [/\b(cemig|enel|cpfl|copel|light sa|neoenergia|coelba|celpe|cosern|equatorial|energisa|elektro|celesc|rge|energia eletrica)\b/, 'Energia'],
-  [/\b(sabesp|copasa|sanepar|embasa|cedae|aguas do|saneamento|compesa|caesb|cagece)\b/, 'Água'],
-  [/\b(comgas|naturgy|ultragaz|liquigas|supergasbras|gas)\b/, 'Gás'],
-  [/\b(condominio)\b/, 'Condomínio'],
-  [/\b(aluguel|imobiliaria|quinto andar|quintoandar)\b/, 'Aluguel'],
-  [/\b(iptu)\b/, 'IPTU'],
-  [/\b(smart ?fit|bluefit|bodytech|selfit|gympass|wellhub|totalpass|academia|crossfit|pilates)\b/, 'Academia'],
-  [/\b(unimed|amil|bradesco saude|sulamerica|hapvida|notredame|plano de saude|porto saude)\b/, 'Plano de saúde'],
-  [/\b(odonto|dentista|clinica odonto|ortodont)\b/, 'Dentista'],
-  [/\b(hospital|clinica|laboratorio|lab |exame|consulta|medic|fleury|dasa|hermes pardini|psicolog|fisioterap)\b/, 'Saúde'],
-  [/\b(boticario|natura|sephora|avon|eudora|salao|barbearia|cabeleireir|manicure|estetica|beleza)\b/, 'Beleza e cuidados'],
-  [/\b(petz|cobasi|petshop|pet shop|veterinari|racao|petlove)\b/, 'Pets'],
-  [/\b(renner|c&a|cea|riachuelo|zara|centauro|nike|adidas|netshoes|havaianas|hering|marisa|youcom|shein|calcados|sapataria)\b/, 'Vestuário'],
-  [/\b(kabum|fast shop|samsung|apple store|dell|lenovo|pichau|terabyte)\b/, 'Eletrônicos'],
-  [/\b(leroy|telhanorte|c&c|cec|obramax|madeireira|deposito|material de construcao|materiais de construcao|casa do construtor|tintas|ferragens|cimento)\b/, 'Material de construção'],
-  [/\b(tok ?stok|tokstok|madeira ?madeira|mobly|ikea|etna|moveis|marcenaria|planejados)\b/, 'Móveis e planejados'],
-  [/\b(camicado|casa ?e ?video|havan|decor)\b/, 'Casa e decoração'],
-  [/\b(mercado ?livre|mercadolivre|amazon|amzn|shopee|magalu|magazine luiza|americanas|aliexpress|temu|casas bahia|ponto frio|submarino|olist)\b/, 'Compras'],
-  [/\b(latam|gol linhas|voegol|azul linhas|voeazul|airbnb|booking|decolar|hotel|pousada|hostel|123 ?milhas|maxmilhas|cvc|rodoviaria|buser|clickbus)\b/, 'Viagem'],
-  [/\b(cinema|cinemark|ingresso|sympla|eventim|ticket|teatro|show|parque)\b/, 'Lazer'],
-  [/\b(escola|colegio|faculdade|universidade|mensalidade escolar)\b/, 'Escola'],
-  [/\b(curso|udemy|alura|hotmart|coursera|duolingo|livraria|saraiva)\b/, 'Cursos'],
-  [/\b(creche|bercario|fralda)\b/, 'Creche e babá'],
-  [/\b(infantil|brinquedo|brinquedos|ri happy|pbkids|baby|bebe)\b/, 'Filhos'],
-  [/\b(diarista|faxina|faxineira|passadeira)\b/, 'Diarista'],
-  [/\b(pedreiro|encanador|eletricista|pintor|gesseiro|azulejista|serralheiro|vidraceiro|marceneiro|servente|mao de obra)\b/, 'Mão de obra'],
-  [/\b(igreja|paroquia|dizimo|dizimos|oferta|ofertas|congregacao|assembleia de deus|ministerio)\b/, 'Dízimos e ofertas'],
-  [/\b(doacao|doacoes|vakinha|vaquinha|abrinq|unicef|msf|medicos sem fronteiras|cruz vermelha|apoia\.se|catarse)\b/, 'Doações'],
-  [/\b(seguro|seguradora|porto seguro|azul seguros|tokio marine|mapfre|allianz)\b/, 'Seguros'],
-  [/\b(tarifa|anuidade|pacote de servicos|cesta de servicos)\b/, 'Tarifas bancárias'],
-  [/\b(juros|multa|iof|encargos|mora)\b/, 'Juros e multas'],
-  [/\b(darf|gps|das |simples nacional|receita federal|imposto|tributo)\b/, 'Impostos e taxas'],
-  [/\b(emprestimo|financiamento|consorcio|parcela do contrato)\b/, 'Empréstimos e financiamentos'],
-];
 // Padrões fixos (pedido da família): iFood/Keeta/Uber Eats → Delivery; Uber/99 → categoria do Uber.
 // Se a casa usa outro nome (ex.: "Uber"), vale a categoria que tiver a palavra.
 export const FIXOS = [
@@ -745,13 +693,6 @@ export function receitaPeloDia(iso) {
   if (d >= 27 || d <= 2) return 'Vale-transporte';
   return null;
 }
-/** Nome da pessoa num Pix/transferência do Nubank ("Transferência enviada pelo Pix - FULANO - ..."). */
-export function pessoaDoPix(desc) {
-  const d = String(desc || '');
-  if (!/transfer[eê]ncia|pix|ted|doc/i.test(d)) return null;
-  const partes = d.split(' - ').map(x => x.trim());
-  return partes.length >= 2 && /[a-z]/i.test(partes[1]) ? partes[1] : null;
-}
 
 /**
  * Sugere a categoria de um lançamento para conciliar.
@@ -781,11 +722,16 @@ function sugerirCategoria0(t, ctx = {}) {
   }
   if (pessoa && ctx.pessoas?.some(n => nomeBate(pessoa, n))) return { category: 'Transferência', fonte: 'movimentação' };
   if (t.amount > 0) {
-    const c = RECEITA_SALARIO.test(d) ? 'Salário' : RECEITA_RENDIMENTO.test(d) ? 'Rendimentos' : RECEITA_REEMBOLSO.test(d) ? 'Reembolso' : null;
+    const c = RECEITA_SALARIO.test(d) ? 'Salário' : RECEITA_RENDIMENTO.test(d) ? 'Rendimentos' : RECEITA_REEMBOLSO.test(d) ? 'Reembolso'
+      : /\b(emprestimo|credito pessoal|valor liberado|contratacao de credito)\b/.test(d) ? 'Empréstimo' : null;
     return existe(c) ? { category: c, fonte: 'tipo' } : null;
   }
-  if (pessoa) return null;          // Pix para uma pessoa: só vocês sabem o que foi
-  for (const [re, c] of DICIONARIO) if (re.test(d) && existe(c)) return { category: c, fonte: 'loja' };
+  const loja = categoriaPorLoja(t.description);
+  if (pessoa && !loja) return null;   // Pix para uma pessoa: só vocês sabem o que foi (Pix para "GONCALVES MARMITEX" é loja)
+  if (pessoa && t.amount > 0) return null;
+  if (loja && existe(loja)) return { category: loja, fonte: 'loja' };
+  const parecido = categoriaPorPalavras(t.description, ctx.palavras);
+  if (parecido && existe(parecido)) return { category: parecido, fonte: 'parecido' };
   return null;
 }
 
@@ -868,4 +814,168 @@ export function parcelasFixas({ account_id, description, valor, dia, mk0, n, kin
     return { account_id, date: dayInMonth(mk, dia), description: `${description} (${i + 1}/${n})`, merchant_key: merchantKey(description),
       amount: kind === 'receita' ? Math.abs(valor) : -Math.abs(valor), category, status: 'previsto', source: 'agenda', installment: `${i + 1}/${n}` };
   });
+}
+
+/**
+ * Parcelado lançado à mão que já veio do banco como empréstimo (Open Finance): mesma pessoa e parcela até 5% diferente.
+ * Devolve os ids das parcelas ainda previstas a remover (as já pagas ficam). donoDaConta(account_id) -> member id.
+ */
+export function parceladosTrocadosPorEmprestimo(txs, loans, donoDaConta) {
+  if (!loans?.length) return [];
+  const grupos = new Map();
+  for (const t of txs) {
+    if (t.source !== 'agenda' || !t.installment || t.external_id) continue;
+    const base = String(t.description || '').replace(/\s*\(\d+\/\d+\)\s*$/, ''), k = t.account_id + '|' + base + '|' + t.installment.split('/')[1];
+    if (!grupos.has(k)) grupos.set(k, { dono: donoDaConta(t.account_id), itens: [] });
+    grupos.get(k).itens.push(t);
+  }
+  const usados = new Set(), fora = [];
+  for (const g of grupos.values()) {
+    const pend = g.itens.filter(t => t.status === 'previsto'); if (!pend.length) continue;
+    const valor = Math.abs(pend[0].amount);
+    const l = loans.filter(l => !usados.has(l.id) && l.owner_id === g.dono && l.parcela && Math.abs(l.parcela - valor) <= valor * 0.05)
+      .sort((a, b) => Math.abs(a.parcela - valor) - Math.abs(b.parcela - valor))[0];
+    if (!l) continue;
+    usados.add(l.id); fora.push(...pend.map(t => t.id));
+  }
+  return fora;
+}
+
+// <classificador> — este bloco é copiado igual para a função pluggy-sync (não use nada de fora dele)
+const semAcentoC = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const SEPARADOR_DESC = /\s+-\s+|\s*\|\s*/;
+/** Nome da pessoa num Pix/transferência do Nubank ("Transferência enviada pelo Pix - FULANO - ..." ou "...pelo Pix|FULANO"). */
+export function pessoaDoPix(desc) {
+  const d = String(desc || '');
+  if (!/\b(transfer[eê]ncia|pix|ted|doc)\b/i.test(d)) return null;
+  const partes = d.split(SEPARADOR_DESC).map(x => x.trim());
+  return partes.length >= 2 && /[a-z]/i.test(partes[1]) ? partes[1] : null;
+}
+// tipo do lançamento que o banco põe antes do nome
+const TIPOS_LANC = /^(compra (no|de) (debito|credito)|compra|pagamento (efetuado|de boleto|boleto)?|pagamento|transferencia (enviada|recebida)( pelo pix)?|pix (enviado|recebido)|debito automatico|boleto)$/;
+// prefixos de maquininha / intermediador e sufixos que não ajudam a achar a loja
+const PREFIXOS_MAQ = /^(mp|mercadopago|pag|pg|pgto|ec|sumup|sum|ifd|pagseguro|ps|stone|cielo|getnet|rede|picpay|ppro|dl|ebanx|paypal|htm|hotmart|ame|cw|lj)\s*\*\s*/;
+const RUIDO_LOJA = /\b(ltda|me|epp|eireli|s ?\/? ?a|sa|cia|comercio de|com de|com|ind|lj|loja|filial|unid|unidade|br|bra|brasil|sao paulo|sp|rj|go|mg|df)\b|\b(lj)?\d+\b/g;
+/** "Compra no débito|MP *YURIFRUTARIA LJ22" -> "yurifrutaria" (nome da loja, sem acento, sem códigos) */
+export function nomeLoja(desc) {
+  const partes = String(desc || '').split(SEPARADOR_DESC).map(x => semAcentoC(x).trim()).filter(Boolean);
+  let n = partes.length > 1 && TIPOS_LANC.test(partes[0]) ? partes[1] : partes.length > 1 ? partes.slice(0, 2).join(' ') : (partes[0] || '');
+  n = n.replace(PREFIXOS_MAQ, '').replace(/\*/g, ' ').replace(RUIDO_LOJA, ' ').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  return n;
+}
+export const DICIONARIO = [
+  [/\b(uber ?eats|ifood|ifd|rappi|ze delivery|keeta|aiqfome|james delivery)\b/, 'Delivery'],
+  [/\b(uber|99 ?(app|pop|taxi|tecnologia)|99app|cabify|indriver|taxi)\b/, 'Uber e táxi'],
+  [/\b(netflix|spotify|disney|hbo|max\.com|globoplay|prime video|primevideo|youtube|deezer|paramount|crunchyroll|apple tv|telecine|star\+)\b/, 'Streaming'],
+  [/\b(apple\.com|icloud|google (one|storage|play)|microsoft|openai|chatgpt|anthropic|claude\.ai|canva|dropbox|adobe|amazon prime|kindle unlimited)\b/, 'Assinaturas'],
+  [/\b(drogasil|droga ?raia|raia|pague menos|panvel|drogaria|farmacia|pacheco|ultrafarma|onofre|drogao|nissei)\b/, 'Farmácia'],
+  [/\b(carrefour|assai|atacadao|pao de acucar|extra|supermercado|supermerc|mercado(?! ?(livre|pago))|mercadinho|hortifruti|sacolao|sams club|oxxo|dia brasil|big bompreco|savegnago|guanabara|zaffari|condor|tenda atacado|fort atacadista)\b/, 'Mercado'],
+  [/\b(padaria|panificadora|confeitaria)\b/, 'Padaria'],
+  [/\b(acougue|casa de carnes|boutique de carnes)\b/, 'Açougue'],
+  [/\b(starbucks|cafeteria|cafe|coffee|kopenhagen|cacau show|sorveteria|lanchonete|pastelaria)\b/, 'Lanches e café'],
+  [/\b(mc ?donalds|burger king|bk brasil|subway|outback|habibs|giraffas|coco bambu|madero|spoleto|china in box|kfc|pizza|pizzaria|restaurante|churrascaria|sushi|hamburgueria|bistro|cantina)\b/, 'Restaurantes'],
+  [/\b(bar|boteco|choperia|cervejaria|pub)\b/, 'Bares'],
+  [/\b(posto|shell|ipiranga|petrobras|br mania|auto posto|combustivel|gasolina|ale combust|raizen)\b/, 'Combustível'],
+  [/\b(sem parar|veloe|conectcar|move mais|estapar|estacionamento|pedagio|parking|zona azul)\b/, 'Estacionamento e pedágio'],
+  [/\b(oficina|auto pecas|autopecas|borracharia|lava ?jato|lava rapido|mecanica|pneus)\b/, 'Manutenção do carro'],
+  [/\b(detran|ipva|licenciamento)\b/, 'IPVA e licenciamento'],
+  [/\b(vivo|claro|tim|oi movel|telefonica|recarga)\b/, 'Celular'],
+  [/\b(net virtua|fibra|internet|provedor|desktop sa|brisanet|algar)\b/, 'Internet'],
+  [/\b(cemig|enel|cpfl|copel|light sa|neoenergia|coelba|celpe|cosern|equatorial|energisa|elektro|celesc|rge|energia eletrica)\b/, 'Energia'],
+  [/\b(sabesp|copasa|sanepar|embasa|cedae|aguas do|saneamento|compesa|caesb|cagece)\b/, 'Água'],
+  [/\b(comgas|naturgy|ultragaz|liquigas|supergasbras|gas)\b/, 'Gás'],
+  [/\b(condominio)\b/, 'Condomínio'],
+  [/\b(aluguel|imobiliaria|quinto andar|quintoandar)\b/, 'Aluguel'],
+  [/\b(iptu)\b/, 'IPTU'],
+  [/\b(smart ?fit|bluefit|bodytech|selfit|gympass|wellhub|totalpass|academia|crossfit|pilates)\b/, 'Academia'],
+  [/\b(unimed|amil|bradesco saude|sulamerica|hapvida|notredame|plano de saude|porto saude)\b/, 'Plano de saúde'],
+  [/\b(odonto|dentista|clinica odonto|ortodont)\b/, 'Dentista'],
+  [/\b(hospital|clinica|laboratorio|lab |exame|consulta|medic|fleury|dasa|hermes pardini|psicolog|fisioterap)\b/, 'Saúde'],
+  [/\b(boticario|natura|sephora|avon|eudora|salao|barbearia|cabeleireir|manicure|estetica|beleza)\b/, 'Beleza e cuidados'],
+  [/\b(petz|cobasi|petshop|pet shop|veterinari|racao|petlove)\b/, 'Pets'],
+  [/\b(renner|c&a|cea|riachuelo|zara|centauro|nike|adidas|netshoes|havaianas|hering|marisa|youcom|shein|calcados|sapataria)\b/, 'Vestuário'],
+  [/\b(kabum|fast shop|samsung|apple store|dell|lenovo|pichau|terabyte)\b/, 'Eletrônicos'],
+  [/\b(leroy|telhanorte|c&c|cec|obramax|madeireira|deposito|material de construcao|materiais de construcao|casa do construtor|tintas|ferragens|cimento)\b/, 'Material de construção'],
+  [/\b(tok ?stok|tokstok|madeira ?madeira|mobly|ikea|etna|moveis|marcenaria|planejados)\b/, 'Móveis e planejados'],
+  [/\b(camicado|casa ?e ?video|havan|decor)\b/, 'Casa e decoração'],
+  [/\b(mercado ?livre|mercadolivre|amazon|amzn|shopee|magalu|magazine luiza|americanas|aliexpress|temu|casas bahia|ponto frio|submarino|olist)\b/, 'Compras'],
+  [/\b(latam|gol linhas|voegol|azul linhas|voeazul|airbnb|booking|decolar|hotel|pousada|hostel|123 ?milhas|maxmilhas|cvc|rodoviaria|buser|clickbus)\b/, 'Viagem'],
+  [/\b(cinema|cinemark|ingresso|sympla|eventim|ticket|teatro|show|parque)\b/, 'Lazer'],
+  [/\b(escola|colegio|faculdade|universidade|mensalidade escolar)\b/, 'Escola'],
+  [/\b(curso|udemy|alura|hotmart|coursera|duolingo|livraria|saraiva)\b/, 'Cursos'],
+  [/\b(creche|bercario|fralda)\b/, 'Creche e babá'],
+  [/\b(infantil|brinquedo|brinquedos|ri happy|pbkids|baby|bebe)\b/, 'Filhos'],
+  [/\b(diarista|faxina|faxineira|passadeira)\b/, 'Diarista'],
+  [/\b(pedreiro|encanador|eletricista|pintor|gesseiro|azulejista|serralheiro|vidraceiro|marceneiro|servente|mao de obra)\b/, 'Mão de obra'],
+  [/\b(igreja|paroquia|dizimo|dizimos|oferta|ofertas|congregacao|assembleia de deus|ministerio)\b/, 'Dízimos e ofertas'],
+  [/\b(doacao|doacoes|vakinha|vaquinha|abrinq|unicef|msf|medicos sem fronteiras|cruz vermelha|apoia\.se|catarse)\b/, 'Doações'],
+  [/\b(seguro|seguradora|porto seguro|azul seguros|tokio marine|mapfre|allianz)\b/, 'Seguros'],
+  [/\b(tarifa|anuidade|pacote de servicos|cesta de servicos)\b/, 'Tarifas bancárias'],
+  [/\b(juros|multa|iof|encargos|mora)\b/, 'Juros e multas'],
+  [/\b(darf|gps|das |simples nacional|receita federal|imposto|tributo)\b/, 'Impostos e taxas'],
+  [/\b(emprestimo|financiamento|consorcio|parcela do contrato)\b/, 'Empréstimos e financiamentos'],
+];
+
+// pedaços de palavra (nomes abreviados ou grudados, como "PADAR E CONFE", "DROGA RAPHAEL", "YURIFRUTARIA")
+export const RADICAIS = [
+  [/(padar|panif|confeit|\bconfe\b|\bpaes\b|\bpao\b|biscoit)/, 'Padaria'],
+  [/(drog|farma|\bdrogs?\b|manipula)/, 'Farmácia'],
+  [/(frutar|hortifr|sacolao|verdur|quitand|\bfeira\b|frutas)/, 'Hortifruti'],
+  [/(acoug|carnes|frigorif|\bcasa de carne)/, 'Açougue'],
+  [/(supermerc|mercad(?!o ?(livre|pago))|mercear|armazem|atacad|emporio|condiment|distribuidora|minimerc|\bmerc\b)/, 'Mercado'],
+  [/(marmit|restaur|\brest\b|churrasc|pizz|burger|hamburg|espetin|self ?service|buffet|cozinha|grill|sushi|temaki|comida|refeic|\bbistro|lanchonete|bar e rest)/, 'Restaurantes'],
+  [/(salgad|lanch|pastel|caldo de cana|\bacai|sorvet|gelat|doceria|\bdoces\b|cafeter|\bcafe\b|bombonier|conveniencia|tapioca|\bcoxinha)/, 'Lanches e café'],
+  [/(\bbar\b|boteco|choper|cervej|adega|tabacaria)/, 'Bares'],
+  [/(\bposto\b|auto posto|combust|\bgas station)/, 'Combustível'],
+  [/(estacion|\bpark|pedagio)/, 'Estacionamento e pedágio'],
+  [/(petshop|pet shop|agropet|\bpet\b|racao|veterin)/, 'Pets'],
+  [/(barbear|cabelei|salao|manicure|estetic|cosmetic|perfum)/, 'Beleza e cuidados'],
+  [/(otica|oculos|clinic|laborat|odonto|hospital|\bmed\b|medic)/, 'Saúde'],
+  [/(papelar|livrar)/, 'Educação'],
+  [/(roupa|modas|\bmoda\b|calcad|confecc|boutique|magazine)/, 'Vestuário'],
+  [/(material de constr|mat constr|madeir|ferrag|ferragist|eletrica|hidraulic|tintas|vidrac|marmor)/, 'Material de construção'],
+  [/(lava ?jato|auto pecas|autopecas|mecanic|borrach|pneu|oficina)/, 'Manutenção do carro'],
+];
+/** Só pelos pedaços de palavra do nome (para Pix: "GONCALVES MARMITEX" é restaurante; "UBER DO BRASIL" não é corrida). */
+export function categoriaPorRadical(desc) {
+  const n = ' ' + nomeLoja(desc) + ' ';
+  if (n.trim().length < 3) return null;
+  for (const [re, c] of RADICAIS) if (re.test(n)) return c;
+  return null;
+}
+/** Categoria pela loja: dicionário de marcas, depois pedaços de palavra. Para Pix, só pedaços de palavra. */
+export function categoriaPorLoja(desc) {
+  if (pessoaDoPix(desc)) return categoriaPorRadical(desc);
+  const d = ' ' + semAcentoC(String(desc || '').replace(/\|/g, ' - ')) + ' ';
+  for (const [re, c] of DICIONARIO) if (re.test(d)) return c;
+  const n = ' ' + nomeLoja(desc) + ' ';
+  if (n.trim().length < 3) return null;
+  for (const [re, c] of RADICAIS) if (re.test(n)) return c;
+  return null;
+}
+// </classificador>
+
+// ---------- aprendizado por palavras: o que vocês já classificaram ensina nomes parecidos ----------
+const PALAVRAS_FRACAS = new Set(['compra', 'debito', 'credito', 'pagamento', 'transferencia', 'enviada', 'recebida', 'pelo', 'para', 'servicos', 'servico', 'comercio', 'pix', 'loja', 'casa', 'center', 'centro', 'brasil', 'silva', 'santos', 'souza', 'oliveira', 'pereira', 'costa', 'alves', 'lima', 'ferreira', 'rodrigues', 'gomes', 'martins']);
+const palavrasDe = desc => [...new Set(nomeLoja(desc).split(' ').filter(w => w.length >= 4 && !PALAVRAS_FRACAS.has(w)))];
+/** Mapa palavra -> Map(categoria -> vezes), a partir dos lançamentos já conciliados (sem Pix a pessoas). */
+export function aprenderPalavras(txs) {
+  const m = new Map();
+  for (const t of txs) {
+    if (t.status !== 'conciliado' || !t.category || t.quote_id || t.recurring_id || t.amount >= 0 || pessoaDoPix(t.description)) continue;
+    for (const w of palavrasDe(t.description)) { const c = m.get(w) || new Map(); c.set(t.category, (c.get(t.category) || 0) + 1); m.set(w, c); }
+  }
+  return m;
+}
+/** Categoria de um nome novo pelas palavras que ele divide com lojas já classificadas (só se as palavras concordam). */
+export function categoriaPorPalavras(desc, mapa) {
+  if (!mapa?.size) return null;
+  const votos = new Map();
+  for (const w of palavrasDe(desc)) {
+    const c = mapa.get(w); if (!c) continue;
+    const tot = [...c.values()].reduce((a, b) => a + b, 0), [cat, n] = [...c].sort((a, b) => b[1] - a[1])[0];
+    if (n / tot >= 0.8) votos.set(cat, (votos.get(cat) || 0) + n);
+  }
+  if (votos.size !== 1) return null;
+  return [...votos.keys()][0];
 }

@@ -367,3 +367,4 @@ html, body { overflow-x: clip; }
 
 /* login: esqueci a senha */
 .login .esqueci { display: block; margin: .6rem auto 0; background: none; border: 0; color: var(--accent-2); font-size: .9rem; text-decoration: underline; padding: .4rem; box-shadow: none; width: auto; }
+.b.atraso { background: rgba(240, 96, 96, .15); color: var(--neg); }

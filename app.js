@@ -61,16 +61,46 @@ async function boot() {
     await afterLogin();
   } catch (e) { console.error(e); document.body.innerHTML = `<div class="center"><h2>Não foi possível abrir</h2><p>${esc(e.message)}</p><button onclick="location.reload()">Tentar de novo</button></div>`; }
 }
+// empréstimo lançado à mão que o Open Finance já trouxe: tira as parcelas previstas (fica só o do banco)
+async function trocarParceladosManuais() {
+  const ids = L.parceladosTrocadosPorEmprestimo(S.transactions, S.loans, id => accById(id)?.owner_id);
+  if (!ids.length) return false;
+  for (const id of ids) await db.remove('transactions', id);
+  await reload();
+  toast('Empréstimo lançado à mão trocado pelo que veio do banco', 5000);
+  return true;
+}
+// classifica sozinho o que está em Conciliar quando a certeza é alta (padrão da família, regra, histórico, nome da loja)
+const FONTES_SEGURAS = new Set(['padrão', 'regra', 'histórico', 'loja', 'movimentação']);
+async function autoConciliar() {
+  const pend = S.transactions.filter(t => t.status === 'a_conciliar' && !t.quote_id);
+  if (!pend.length) return false;
+  const ctx = ctxConciliador(), porCat = new Map();
+  for (const t of pend) {
+    const s = L.sugerirCategoria(t, ctx);
+    if (!s || !FONTES_SEGURAS.has(s.fonte)) continue;
+    if (!porCat.has(s.category)) porCat.set(s.category, []);
+    porCat.get(s.category).push(t.id);
+  }
+  if (!porCat.size) return false;
+  let n = 0;
+  for (const [cat, ids] of porCat) { await db.updateMany('transactions', ids, { category: cat, status: 'conciliado' }); n += ids.length; }
+  await reload();
+  toast(`Assistente classificou ${n} lançamento(s) sozinho`, 5000);
+  return true;
+}
 async function afterLogin() {
   const p = await db.loadProfile();
   if (!p.me) return renderOnboarding();
   Object.assign(S, p);
   await reload();
+  await safe(trocarParceladosManuais);
+  await safe(autoConciliar);
   await garantirCategorias();
   await ensureRecurring();
   renderShell(); render();
   if (S.mostrarConvite) { S.mostrarConvite = false; conviteModal(); }
-  db.subscribe(debounce(async () => { await reload(); if (L.monthKey(L.todayISO()) !== S.mesFixos) await ensureRecurring(); else await juntarFixosPrevistos(); renderSeguro(); }, 400));
+  db.subscribe(debounce(async () => { await reload(); await safe(trocarParceladosManuais); await safe(autoConciliar); if (L.monthKey(L.todayISO()) !== S.mesFixos) await ensureRecurring(); else await juntarFixosPrevistos(); renderSeguro(); }, 400));
 }
 async function reload() { Object.assign(S, await db.loadAll()); }
 // atualização ao vivo: espera a pessoa terminar de digitar na tela antes de redesenhar
@@ -571,11 +601,11 @@ function ligarExtrato() {
 // contexto do assistente conciliador (regras, histórico, categorias e nomes da família)
 function ctxConciliador() {
   const pessoas = S.members.flatMap(m => { const n = String(m.name || '').trim(); return n ? [n, n.split(/\s+/)[0]] : []; });
-  return { rules: new Map(S.rules.map(r => [r.merchant_key, r.category])), historico: L.historicoCategorias(S.transactions),
+  return { rules: new Map(S.rules.map(r => [r.merchant_key, r.category])), historico: L.historicoCategorias(S.transactions), palavras: L.aprenderPalavras(S.transactions),
     categorias: [...catNomes('gasto'), ...catNomes('receita')], pessoas,
     donoNome: t => { const n = String(S.members.find(m => m.id === ownerOf(t))?.name || '').trim(); return n ? [n, n.split(/\s+/)[0]] : []; } };
 }
-const FONTE_SUG = { 'padrão': 'padrão da família', dia: 'transferência sua, pelo dia do mês', regra: 'regra aprendida', 'histórico': 'como vocês já classificaram', 'movimentação': 'movimentação entre contas', loja: 'pelo nome da loja', tipo: 'pelo tipo de entrada' };
+const FONTE_SUG = { 'padrão': 'padrão da família', dia: 'transferência sua, pelo dia do mês', regra: 'regra aprendida', 'histórico': 'como vocês já classificaram', 'movimentação': 'movimentação entre contas', loja: 'pelo nome da loja', parecido: 'parecido com lojas que vocês já classificaram', tipo: 'pelo tipo de entrada' };
 function viewConciliar() {
   const today = L.todayISO();
   const tx = (S.scope === 'casa' ? S.transactions : scopeTx());
@@ -668,8 +698,15 @@ function viewFixos() {
     .filter(g => g.pend.length).sort((a, b) => a.prox.date.localeCompare(b.prox.date));
   const liP = g => `<li data-action="edit" data-id="${g.prox.id}"><span>dia ${+g.prox.date.slice(8)} · <b>${esc(g.base)}</b><br><small>${esc(g.conta?.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(g.conta?.owner_id)) : ''} · ${esc(g.itens[0].category || '')}</small>
     <i class="b prev">${g.pagas}/${g.n} pagas · próxima ${L.fmtDate(g.prox.date)}</i><br><small class="muted">faltam ${money(g.falta)}</small></span><b class="${g.valor > 0 ? 'pos' : 'neg'}">${money(g.valor)}</b></li>`;
-  const parcCard = parcs.length ? `<section class="card"><div class="row"><h3>Parcelados</h3><b class="neg">${money(sum(parcs.filter(g => g.valor < 0).map(g => g.valor)))}/mês</b></div>
-    <ul class="list">${parcs.map(liP).join('')}</ul><p class="small muted">Cada parcela também aparece em Agenda → A pagar.</p></section>` : '';
+  // empréstimos que vieram do banco (Open Finance)
+  const emps = (S.loans || []).filter(l => S.scope === 'casa' || l.owner_id === me()).sort((a, b) => (a.proxima || '9').localeCompare(b.proxima || '9'));
+  const liE = l => `<li><span>${l.proxima ? `dia ${+l.proxima.slice(8)} · ` : ''}<b>${esc(l.nome)}</b> <small class="muted">· banco</small><br><small>${S.scope === 'casa' ? esc(memberName(l.owner_id)) + ' · ' : ''}Empréstimos e financiamentos${l.contrato ? ` · contrato ${money(l.contrato)}` : ''}</small>
+    <i class="b prev">${l.pagas}${l.total ? '/' + l.total : ''} pagas${l.proxima ? ` · próxima ${L.fmtDate(l.proxima)}` : ''}</i>${l.atrasadas ? ` <i class="b atraso">${l.atrasadas} atrasada${l.atrasadas > 1 ? 's' : ''}</i>` : ''}<br>
+    <small class="muted">${l.restante != null ? `faltam ${money(l.restante)}` : ''}${l.saldo != null ? ` · quitar hoje ${money(l.saldo)}` : ''}${l.fim ? ` · termina ${L.fmtDate(l.fim)}/${l.fim.slice(2, 4)}` : ''}</small></span><b class="neg">${l.parcela != null ? money(-l.parcela) : ''}</b></li>`;
+  const totMes = sum(parcs.filter(g => g.valor < 0).map(g => g.valor)) - sum(emps.map(l => l.parcela || 0));
+  const parcCard = parcs.length || emps.length ? `<section class="card"><div class="row"><h3>Parcelados</h3><b class="neg">${money(totMes)}/mês</b></div>
+    <ul class="list">${emps.map(liE).join('')}${parcs.map(liP).join('')}</ul>
+    <p class="small muted">${parcs.length ? 'Os parcelados cadastrados aqui também aparecem em Agenda → A pagar. ' : ''}${emps.length ? 'Empréstimos marcados "banco" vêm do Open Finance e se atualizam sozinhos; cada parcela paga entra no extrato da conta.' : ''}</p></section>` : '';
   return `<section class="card"><div class="row"><h3>Recebimentos</h3><b class="pos">${money(sum(rec.filter(r => r.active).map(r => r.amount)))}</b></div><ul class="list">${rec.map(li).join('') || '<li class="muted">Cadastre salários e outras entradas do mês.</li>'}</ul></section>
   <section class="card"><div class="row"><h3>Gastos fixos</h3><b class="neg">${money(-sum(desp.filter(r => r.active).map(r => r.amount)))}</b></div><ul class="list">${desp.map(li).join('') || '<li class="muted">Aluguel, luz, internet, escola, assinaturas…</li>'}</ul></section>
   ${parcCard}

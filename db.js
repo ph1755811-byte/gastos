@@ -60,7 +60,9 @@ class SupaDB {
   async loadAll() {
     const [accounts, transactions, recurring, rules, projects, quotes, budgets, categories, members] = await Promise.all([...TABLES.map(t => this.all(t)),
       this.c.from('members').select('id,name,household_id').eq('household_id', this.hid).then(r => this.ok(r))]);
-    return { accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum), quotes: quotes.map(fixNum), budgets: budgets.map(fixNum), categories, members };
+    // empréstimos do Open Finance (se a tabela ainda não existir, fica vazio)
+    const loans = await this.c.from('loans').select('*').eq('household_id', this.hid).then(r => r.error ? [] : r.data.map(fixNum), () => []);
+    return { loans, accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum), quotes: quotes.map(fixNum), budgets: budgets.map(fixNum), categories, members };
   }
   async insert(table, rows) {
     rows = (Array.isArray(rows) ? rows : [rows]).map(r => ({ ...r, household_id: this.hid }));
@@ -140,7 +142,7 @@ class LocalDB {
   async novaSenha() {}
   async signOut() {}
   async loadProfile() { return { me: this.s.members[0], household: this.s.household, members: this.s.members }; }
-  async loadAll() { this.s.budgets ||= []; this.s.categories ||= []; return structuredClone({ accounts: this.s.accounts, transactions: this.s.transactions, recurring: this.s.recurring, rules: this.s.rules, projects: this.s.projects, quotes: this.s.quotes, budgets: this.s.budgets, categories: this.s.categories }); }
+  async loadAll() { this.s.budgets ||= []; this.s.categories ||= []; return structuredClone({ loans: this.s.loans || [], accounts: this.s.accounts, transactions: this.s.transactions, recurring: this.s.recurring, rules: this.s.rules, projects: this.s.projects, quotes: this.s.quotes, budgets: this.s.budgets, categories: this.s.categories }); }
   async seedCategories(rows) {
     const tem = new Set(this.s.categories.map(c => c.name));
     this.s.categories.push(...rows.filter(r => !tem.has(r.name)).map(r => ({ id: uuid(), household_id: this.s.household.id, archived: false, ...r })));
