@@ -368,3 +368,10 @@ html, body { overflow-x: clip; }
 /* login: esqueci a senha */
 .login .esqueci { display: block; margin: .6rem auto 0; background: none; border: 0; color: var(--accent-2); font-size: .9rem; text-decoration: underline; padding: .4rem; box-shadow: none; width: auto; }
 .b.atraso { background: rgba(240, 96, 96, .15); color: var(--neg); }
+
+/* Benefícios: lista recolhível */
+.ben-topo { margin: .2rem 0 .6rem; }
+.ben-lista > summary { cursor: pointer; list-style: none; padding: .55rem 0; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line); }
+.ben-lista > summary::-webkit-details-marker { display: none; }
+.ben-lista > summary::after { content: '▾'; float: right; transition: transform .15s; }
+.ben-lista:not([open]) > summary::after { transform: rotate(-90deg); }

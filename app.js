@@ -3,7 +3,7 @@ import * as L from './logic.js';
 import { seedDemo } from './demo.js';
 import { iconeTx, iconeConta, iconeCategoria } from './icones.js';
 
-const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'casa', fTipo: '', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas', inicioMes: L.monthKey(L.todayISO()), ocultar: !!localStorage.getItem('ocultar-valores'), concFiltro: 'todos', concRecolhido: !!localStorage.getItem('conc-recolhido'), concAbertos: new Set() };
+const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'casa', fTipo: '', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas', inicioMes: L.monthKey(L.todayISO()), ocultar: !!localStorage.getItem('ocultar-valores'), concFiltro: 'todos', concRecolhido: !!localStorage.getItem('conc-recolhido'), benRecolhido: !!localStorage.getItem('ben-recolhido'), concAbertos: new Set() };
 let db;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -679,7 +679,8 @@ function viewConciliar() {
 function viewBeneficios() {
   const bens = scopeAccounts().filter(a => a.kind === 'beneficio');
   if (!bens.length) return `<section class="card"><p>Nenhum cartão de benefício cadastrado.</p><p class="small muted">Cadastre em Mais → Contas e cartões, tipo <b>Benefício</b>, com o nome do cartão como aparece na Carteira do iPhone.</p><button class="primary" data-action="account-new">Cadastrar benefício</button></section>`;
-  return bens.map(a => {
+  const topo = `<div class="row end ben-topo"><button class="small ghost" data-action="ben-recolher">${S.benRecolhido ? 'Mostrar lançamentos' : 'Recolher lançamentos'}</button></div>`;
+  return topo + bens.map(a => {
     const sal = balance(a), ref = a.balance_at ? new Date(a.balance_at) : null;
     // só de hoje em diante: nada anterior ao cadastro do benefício (ou ao saldo informado)
     const desde = L.todayISO(new Date(Math.max(Date.parse(a.created_at || 0) || 0, ref ? ref.getTime() : 0) || Date.now()));
@@ -690,7 +691,9 @@ function viewBeneficios() {
       <div class="invhead"><div><small>Saldo agora</small><b class="${sal < 0 ? 'neg' : 'pos'}">${money(sal)}</b>
         <small>${ref ? `saldo de ${money(a.initial_balance)} informado em ${L.fmtDate(L.todayISO(ref))}${gastoDesde ? ` · gasto desde então ${money(gastoDesde)}` : ''}` : 'informe o saldo para começar'}</small></div></div>
       ${a.wallet_name ? '' : '<p class="small warn">⚠️ Preencha "Nome do cartão na Carteira do iPhone" (toque em Informar saldo → Editar) para os pagamentos entrarem aqui.</p>'}
-      <ul class="txlist">${movs.slice(0, 60).map(t => txRow(t)).join('') || '<li class="muted pad">Nenhum pagamento ainda. Os pagamentos com o iPhone entram aqui na hora.</li>'}</ul>
+      ${movs.length ? `<details class="ben-lista" ${S.benRecolhido ? '' : 'open'}><summary>${movs.length} pagamento${movs.length > 1 ? 's' : ''} · ${money(-sum(movs.filter(t => t.amount < 0).map(t => t.amount)))}</summary>
+        <ul class="txlist">${movs.slice(0, 60).map(t => txRow(t)).join('')}</ul></details>`
+      : '<ul class="txlist"><li class="muted pad">Nenhum pagamento ainda. Os pagamentos com o iPhone entram aqui na hora.</li></ul>'}
     </section>`;
   }).join('') + `<p class="small muted pad">Cada pagamento feito com o iPhone (Apple Pay) usando estes cartões entra aqui na hora e desconta do saldo. Compras com o cartão físico não chegam ao app: lance à mão ou corrija o saldo.</p>`;
 }
@@ -1752,6 +1755,7 @@ function onClick(e) {
     case 'quote-del': go(async () => { await deleteQuote(S.quotes.find(q => q.id === id)); await reload(); render(); }); break;
     case 'account-new': accountForm(); break;
     case 'account-edit': accountForm(accById(id)); break;
+    case 'ben-recolher': S.benRecolhido = !S.benRecolhido; S.benRecolhido ? localStorage.setItem('ben-recolhido', '1') : localStorage.removeItem('ben-recolhido'); render(); break;
     case 'ben-saldo': { const a = accById(id); if (a) beneficioSaldoForm(a); } break;
     case 'member-edit': memberForm(S.members.find(m => m.id === id)); break;
     case 'metas': budgetForm(); break;
