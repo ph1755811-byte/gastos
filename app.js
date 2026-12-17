@@ -47,13 +47,16 @@ function sessaoPerdida() {
 async function boot() {
   try {
     // link de confirmação aberto dentro do Google/Gmail/WhatsApp: confirma e orienta a abrir no Safari
-    if (NAV_INTERNO && /access_token|type=signup/.test(location.hash)) {
+    const recuperando = /type=recovery/.test(location.hash) || /type=recovery/.test(location.search);
+    if (NAV_INTERNO && !recuperando && /access_token|type=signup/.test(location.hash)) {
       document.body.innerHTML = `<div class="center card login"><img src="icons/icon-192.png" class="logo" alt="">
         <h2>E-mail confirmado ✅</h2><p>Agora abra o app pelo <b>Safari</b> (ou pelo ícone na tela de início) e entre com seu e-mail e senha.</p>
         <p class="small muted">${esc(location.origin + location.pathname)}</p></div>`;
       return;
     }
     db = await createDB();
+    if (!isDemo && recuperando && (await db.user())) return renderNovaSenha();
+    if (!isDemo && /error_code=otp_expired|error=access_denied/.test(location.hash)) { history.replaceState(null, '', location.pathname); return renderLogin('Esse link expirou ou já foi usado. Toque em "Esqueci a senha" para receber outro.'); }
     if (!isDemo && !(await db.user())) return renderLogin();
     await afterLogin();
   } catch (e) { console.error(e); document.body.innerHTML = `<div class="center"><h2>Não foi possível abrir</h2><p>${esc(e.message)}</p><button onclick="location.reload()">Tentar de novo</button></div>`; }
@@ -105,7 +108,7 @@ const dupIgnorados = () => { try { return new Set(JSON.parse(localStorage.getIte
 const fixosDup = () => L.fixosDuplicados(S.transactions, dupIgnorados()).filter(p => p.fixo.status !== 'previsto');
 
 // ================================================================ login
-function renderLogin() {
+function renderLogin(aviso = '') {
   document.body.innerHTML = `<div class="center card login">
     <img src="icons/icon-192.png" class="logo" alt="">
     <h1>Gastos da Família</h1>
@@ -115,7 +118,16 @@ function renderLogin() {
       ${NAV_INTERNO ? '<p class="small warn">⚠️ Você está num navegador interno (Google/Gmail/WhatsApp). Para o login funcionar, abra este link no Safari.</p>' : ''}
       <button class="primary" name="acao" value="entrar">Entrar</button>
       <button class="ghost" name="acao" value="criar">Criar conta</button>
-    </form><p class="muted" id="msg"></p></div>`;
+      <button class="link esqueci" type="button" id="esqueci">Esqueci a senha</button>
+    </form><p class="muted" id="msg">${esc(aviso)}</p></div>`;
+  $('#esqueci').addEventListener('click', () => {
+    const email = $('#f').email.value.trim();
+    if (!email || !$('#f').email.checkValidity()) { $('#msg').textContent = 'Digite seu e-mail no campo acima e toque de novo em "Esqueci a senha".'; $('#f').email.focus(); return; }
+    safe(async () => {
+      await db.resetSenha(email);
+      $('#msg').innerHTML = `Enviamos um link para <b>${esc(email)}</b>. Abra o e-mail (veja também o spam), toque no link e crie a senha nova. O link vale por 1 hora.`;
+    });
+  });
   $('#f').addEventListener('click', e => { const b = e.target.closest('button'); if (b) $('#f')._sub = b.value; });
   $('#f').addEventListener('submit', e => {
     e.preventDefault();
@@ -125,6 +137,33 @@ function renderLogin() {
         const logged = await db.signUp(fd.get('email'), fd.get('pw'));
         if (!logged) { $('#msg').textContent = 'Conta criada! Confirme pelo link enviado ao seu e-mail e depois entre.'; return; }
       } else await db.signIn(fd.get('email'), fd.get('pw'));
+      await afterLogin();
+    });
+  });
+}
+// aberto pelo link "Esqueci a senha": escolhe a senha nova
+function renderNovaSenha() {
+  document.body.innerHTML = `<div class="center card login">
+    <img src="icons/icon-192.png" class="logo" alt="">
+    <h2>Criar senha nova</h2>
+    <form id="f">
+      <label>Senha nova<input name="pw" type="password" required minlength="6" autocomplete="new-password"></label>
+      <label>Repita a senha<input name="pw2" type="password" required minlength="6" autocomplete="new-password"></label>
+      <button class="primary">Salvar e entrar</button>
+    </form><p class="muted" id="msg">Mínimo de 6 caracteres.</p></div>`;
+  $('#f').addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    if (fd.get('pw') !== fd.get('pw2')) { $('#msg').textContent = 'As duas senhas não são iguais.'; return; }
+    safe(async () => {
+      await db.novaSenha(fd.get('pw'));
+      history.replaceState(null, '', location.pathname);
+      toast('Senha alterada');
+      if (NAV_INTERNO) {
+        document.body.innerHTML = `<div class="center card login"><img src="icons/icon-192.png" class="logo" alt="">
+          <h2>Senha alterada ✅</h2><p>Agora abra o app pelo <b>Safari</b> (ou pelo ícone na tela de início) e entre com seu e-mail e a senha nova.</p></div>`;
+        return;
+      }
       await afterLogin();
     });
   });

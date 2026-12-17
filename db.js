@@ -26,6 +26,9 @@ class SupaDB {
   async signIn(email, password) { this.ok(await this.c.auth.signInWithPassword({ email, password })); }
   async signUp(email, password) { const r = this.ok(await this.c.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname + location.search } })); return !!r.session; }
   async signOut() { await this.c.auth.signOut(); }
+  // esqueci a senha: manda um link por e-mail; ao abrir, o app pede a senha nova
+  async resetSenha(email) { this.ok(await this.c.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); }
+  async novaSenha(password) { this.ok(await this.c.auth.updateUser({ password })); }
 
   async loadProfile() {
     const u = await this.user();
@@ -133,6 +136,8 @@ class LocalDB {
   }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* sem armazenamento: fica só na memória */ } }
   async user() { return { id: this.s.members[0].id }; }
+  async resetSenha() {}
+  async novaSenha() {}
   async signOut() {}
   async loadProfile() { return { me: this.s.members[0], household: this.s.household, members: this.s.members }; }
   async loadAll() { this.s.budgets ||= []; this.s.categories ||= []; return structuredClone({ accounts: this.s.accounts, transactions: this.s.transactions, recurring: this.s.recurring, rules: this.s.rules, projects: this.s.projects, quotes: this.s.quotes, budgets: this.s.budgets, categories: this.s.categories }); }
