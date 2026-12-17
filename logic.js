@@ -663,7 +663,7 @@ export function parseAssistente(texto, ctx) {
 // Se a casa usa outro nome (ex.: "Uber"), vale a categoria que tiver a palavra.
 export const FIXOS = [
   [/ifood|\bifd\b|keeta|uber ?eats/, 'Delivery', ['delivery']],
-  [/\buber\b|(^|[^\d])99 ?(app|pop|taxi|tecnologia|\*)|99app|^99 /, 'Uber e táxi', ['uber', 'taxi']],
+  [/\buber\b|uber ?rides|\*uber|(^|[^\d])99 ?(app|pop|taxi|tecnologia|\*)|99app|^99 /, 'Uber e táxi', ['uber', 'taxi']],
 ];
 export function categoriaFixa(desc, categorias) {
   const d = ' ' + semAcento(desc) + ' ';

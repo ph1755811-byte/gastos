@@ -256,7 +256,7 @@ const ICON = {
 const OLHO = ['<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   '<path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.9 0 3.6-.6 5-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'];
 const svg = (d, vb = '0 0 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
-const TABS = [['inicio', 'Início'], ['lancamentos', 'Extrato'], ['conciliar', 'Conciliar'], ['agenda', 'Agenda'], ['orcamentos', 'Orçamentos'], ['mais', 'Mais']];
+const TABS = [['inicio', 'Início'], ['lancamentos', 'Extrato'], ['conciliar', 'Conciliar'], ['agenda', 'Contas'], ['orcamentos', 'Orçamentos'], ['mais', 'Mais']];
 function renderShell() {
   document.body.innerHTML = `
   <header class="top">
@@ -368,6 +368,7 @@ function render() {
   if (S.view === 'inicio') notifyAlerts();
   if (S.view === 'mais') safe(carregarOF);
   if (S.view === 'lancamentos') ligarExtrato();
+  if (S.view === 'agenda' && S.agenda === 'cartoes') ligarCartoes();
   if (S.view === 'inicio') ligarDobras();
   ligarAssistente();
 }
@@ -423,7 +424,7 @@ function ciclosCard() {
       <div><small>Sobra</small><b class="${c.saldo < 0 ? 'neg' : 'pos'}">${money(c.saldo)}</b><small>${rest} dia${rest > 1 ? 's' : ''} · ${money(Math.max(0, c.saldo) / rest)}/dia</small></div>
     </div>
     <div class="pbar"><i class="g" style="width:${c.receitaTotal ? Math.min(100, c.gastos / c.receitaTotal * 100) : 0}%"></i><i class="ap" style="width:${prevPct}%"></i></div>
-    <small class="muted">${Math.round(usado)}% da receita já gasta ou comprometida${!S.recurring.some(r => r.kind === 'receita') ? ' · cadastre as receitas em Agenda → Fixos para a previsão' : ''}</small>
+    <small class="muted">${Math.round(usado)}% da receita já gasta ou comprometida${!S.recurring.some(r => r.kind === 'receita') ? ' · cadastre as receitas em Contas → Fixos para a previsão' : ''}</small>
     ${cats.length ? `<h4>Onde está indo (compare com o ciclo anterior)</h4>${cats.map(([k, v]) => { const a = ant?.porCategoria[k] || 0; return `<div class="bar"><span>${esc(k)}</span><i style="width:${Math.max(3, v / max * 100)}%"></i><b>${money(v)}${ant ? ` <small class="${v > a ? 'neg' : 'pos'}">${a ? (v > a ? '▲' : '▼') : 'novo'}</small>` : ''}</b></div>`; }).join('')}` : ''}
     <details><summary>Ciclos anteriores e receitas por data</summary>
       <table class="tbl"><thead><tr><th>Gastos de</th><th>Receitas</th><th>Gastos</th><th>Sobra</th></tr></thead><tbody>
@@ -458,7 +459,7 @@ function kpiModal(qual) {
     previsto: `<h2>Saldo no fim do mês</h2>
       <p class="small">Quanto deve sobrar nas contas no último dia do mês, se tudo o que está agendado acontecer.</p>
       <div class="conta">${linha(`Saldo hoje (${k.nContas} conta${k.nContas > 1 ? 's' : ''})`, money(k.saldo), '', k.saldo)}${linha('+ a receber até o fim do mês', money(k.receber), '', k.receber)}${linha('− contas a pagar e fixos', money(-k.pagar), '', -k.pagar)}${linha('− faturas do cartão a vencer', money(-k.faturas), '', -k.faturas)}${linha('= Saldo no fim do mês', money(k.previsto), 'tot', k.previsto)}</div>
-      <p class="small muted">Os valores a receber e a pagar vêm da Agenda (fixos, contas a pagar e recebimentos). Inclui o que já venceu e ainda não foi baixado.</p>`,
+      <p class="small muted">Os valores a receber e a pagar vêm da aba Contas (fixos, contas a pagar e recebimentos). Inclui o que já venceu e ainda não foi baixado.</p>`,
     saldo: `<h2>Saldo em conta hoje</h2><p class="small">Soma do saldo atual das suas contas (sem cartão de crédito). Com o Open Finance, é o saldo que o banco informou.</p>
       <div class="conta">${linha('Total', money(k.saldo), 'tot', k.saldo)}</div>`,
   }[qual];
@@ -674,9 +675,22 @@ function viewConciliar() {
   ${venc.length ? `<section class="card"><h3>Previstos que já venceram</h3><p class="muted small">Confirme se foram pagos/recebidos, ou ajuste o valor.</p><ul class="txlist">${venc.map(t => txRow(t, `<div class="row end"><button class="small" data-action="edit" data-id="${t.id}">Ajustar</button><button class="primary small" data-action="confirm" data-id="${t.id}">Confirmar</button></div>`)).join('')}</ul></section>` : ''}`;
 }
 
+// ordem e busca das compras do cartão
+const ORDENS_CARTAO = [['data', 'Mais recentes'], ['maior', 'Maior → menor'], ['menor', 'Menor → maior']];
+function ordenarCompras(lista) {
+  const o = S.cardOrdem || 'data';
+  return [...lista].sort((a, b) => o === 'maior' ? Math.abs(b.amount) - Math.abs(a.amount) : o === 'menor' ? Math.abs(a.amount) - Math.abs(b.amount) : b.date.localeCompare(a.date));
+}
+const bateBusca = (t, q) => { const alvo = normTxt([t.description, t.category, money(Math.abs(t.amount)), String(Math.abs(t.amount)).replace('.', ',')].join(' ')); return q.split(/\s+/).filter(Boolean).every(p => alvo.includes(p)); };
 function viewCartoes() {
   const cards = scopeAccounts().filter(a => a.kind === 'cartao');
   if (!cards.length) return `<section class="card"><p>Nenhum cartão cadastrado.</p><button class="primary" data-action="account-new">Cadastrar cartão</button></section>`;
+  const filtros = `<div class="filtros"><input type="search" id="cartao-busca" placeholder="🔎 Buscar compra (ex.: sodimac, uber, 89,90)" value="${esc(S.cardBusca || '')}" autocomplete="off" enterkeyhint="search">
+    <div class="chips">${ORDENS_CARTAO.map(([k, t]) => `<button data-action="cartao-ordem" data-v="${k}" class="${(S.cardOrdem || 'data') === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>`;
+  return filtros + `<div id="cartoes-res">${cartoesResultado(cards)}</div>`;
+}
+function cartoesResultado(cards = scopeAccounts().filter(a => a.kind === 'cartao')) {
+  const q = normTxt(S.cardBusca || '').trim();
   return cards.map(c => {
     const inv = invoices(c);
     const atual = inv.find(i => i.status === 'aberta') || inv.at(-1);
@@ -690,9 +704,16 @@ function viewCartoes() {
       <div class="invhead"><div><small>Fatura de ${L.monthLabel(sel.key)} · <span class="st-${sel.status}">${STATUS_FAT[sel.status]}</span></small>
         <b>${money(sel.total)}</b><small>fecha ${L.fmtDate(sel.closeDate)} · vence ${L.fmtDate(sel.dueDate)}${sel.paid ? ` · pago ${money(sel.paid)}` : ''}</small></div>
         ${sel.remaining > 0.01 && podeMexer(c) ? `<button class="primary small" data-action="pay" data-card="${c.id}" data-v="${sel.key}">Pagar</button>` : ''}</div>
-      <ul class="txlist">${sel.items.map(t => txRow(t)).join('') || '<li class="muted pad">Sem compras nesta fatura.</li>'}</ul>
+      ${q ? (() => { const achou = ordenarCompras(inv.flatMap(i => i.items).filter(t => bateBusca(t, q)));
+          return `<p class="small muted">${achou.length} compra${achou.length === 1 ? '' : 's'} com "${esc(S.cardBusca.trim())}" em <b>todas as faturas</b>${achou.length ? ` · total ${money(-sum(achou.map(t => t.amount)))}` : ''}</p>
+            <ul class="txlist">${achou.map(t => txRow(t)).join('') || '<li class="muted pad">Nada encontrado neste cartão.</li>'}</ul>`; })()
+        : `<ul class="txlist">${ordenarCompras(sel.items).map(t => txRow(t)).join('') || '<li class="muted pad">Sem compras nesta fatura.</li>'}</ul>`}
     </section>`;
   }).join('');
+}
+function ligarCartoes() {
+  const b = $('#cartao-busca'); if (!b) return;
+  b.addEventListener('input', debounce(() => { S.cardBusca = b.value; const r = $('#cartoes-res'); if (r) r.innerHTML = cartoesResultado(); }, 200));
 }
 
 function viewFixos() {
@@ -722,7 +743,7 @@ function viewFixos() {
   const totMes = sum(parcs.filter(g => g.valor < 0).map(g => g.valor)) - sum(emps.map(l => l.parcela || 0));
   const parcCard = parcs.length || emps.length ? `<section class="card"><div class="row"><h3>Parcelados</h3><b class="neg">${money(totMes)}/mês</b></div>
     <ul class="list">${emps.map(liE).join('')}${parcs.map(liP).join('')}</ul>
-    <p class="small muted">${parcs.length ? 'Os parcelados cadastrados aqui também aparecem em Agenda → A pagar. ' : ''}${emps.length ? 'Empréstimos marcados "banco" vêm do Open Finance e se atualizam sozinhos; cada parcela paga entra no extrato da conta.' : ''}</p></section>` : '';
+    <p class="small muted">${parcs.length ? 'Os parcelados cadastrados aqui também aparecem em Contas → A pagar. ' : ''}${emps.length ? 'Empréstimos marcados "banco" vêm do Open Finance e se atualizam sozinhos; cada parcela paga entra no extrato da conta.' : ''}</p></section>` : '';
   return `<section class="card"><div class="row"><h3>Recebimentos</h3><b class="pos">${money(sum(rec.filter(r => r.active).map(r => r.amount)))}</b></div><ul class="list">${rec.map(li).join('') || '<li class="muted">Cadastre salários e outras entradas do mês.</li>'}</ul></section>
   <section class="card"><div class="row"><h3>Gastos fixos</h3><b class="neg">${money(-sum(desp.filter(r => r.active).map(r => r.amount)))}</b></div><ul class="list">${desp.map(li).join('') || '<li class="muted">Aluguel, luz, internet, escola, assinaturas…</li>'}</ul></section>
   ${parcCard}
@@ -906,7 +927,7 @@ function viewQuote(q) {
     ${q.status !== 'recusado' ? `<button class="ghost small danger" data-action="quote-del" data-id="${q.id}">Excluir orçamento</button>` : ''}
   </section>
   ${p.ligados.length ? `<section class="card"><h3>Pagamentos</h3><ul class="txlist">${p.ligados.slice().sort((a, b) => a.date.localeCompare(b.date)).map(t => txRow(t, t.status === 'previsto' ? `<div class="row end"><button class="primary small" data-action="confirm" data-id="${t.id}">Pagar</button></div>` : '')).join('')}</ul>
-    <p class="small muted">Cada pagamento aparece na Agenda, no fluxo de caixa e na obra. Quando sair do banco (importação ou Open Finance), ele é conciliado neste mesmo lançamento, sem duplicar.</p></section>` : ''}
+    <p class="small muted">Cada pagamento aparece em Contas, no fluxo de caixa e na obra. Quando sair do banco (importação ou Open Finance), ele é conciliado neste mesmo lançamento, sem duplicar.</p></section>` : ''}
   ${rivais.length ? `<section class="card"><h3>Comparar com outros orçamentos de ${esc(q.item)}</h3><ul class="list">${rivais.map(o => `<li data-action="quote" data-id="${o.id}"><span>${esc(o.supplier)} <i class="b st-${o.status}">${ST_ORC[o.status]}</i></span><span class="right"><b>${money(o.total)}</b><small class="${o.total < q.total ? 'pos' : 'neg'}">${o.total === q.total ? 'mesmo valor' : (o.total < q.total ? '' : '+') + money(o.total - q.total)}</small></span></li>`).join('')}</ul></section>` : ''}`;
 }
 function quoteForm(q = {}, projectId) {
@@ -970,7 +991,7 @@ async function approveQuote(q) {
   await reprogramQuote({ ...q, status: 'aprovado' });
   const outros = S.quotes.filter(o => o.id !== q.id && o.status === 'cotacao' && o.item.trim().toLowerCase() === q.item.trim().toLowerCase() && (o.project_id || null) === (q.project_id || null));
   if (outros.length && await ask(`Marcar os outros ${outros.length} orçamento(s) de "${q.item}" como recusados?`)) for (const o of outros) await db.update('quotes', o.id, { status: 'recusado' });
-  toast('Aprovado: pagamentos agendados na Agenda, no fluxo de caixa e na obra');
+  toast('Aprovado: pagamentos agendados em Contas, no fluxo de caixa e na obra');
 }
 async function setQuoteStatus(q, st) {
   const p = L.quoteProgress(q, S.transactions);
@@ -1723,6 +1744,7 @@ function onClick(e) {
     case 'olho': S.ocultar = !S.ocultar; localStorage.setItem('ocultar-valores', S.ocultar ? '1' : ''); el.innerHTML = svg(OLHO[S.ocultar ? 1 : 0]); render(); break;
     case 'dobra': { const sec = el.closest('section'); const f = !sec.classList.contains('fechada'); sec.classList.toggle('fechada', f); f ? DOBRAS.add(v) : DOBRAS.delete(v); localStorage.setItem('inicio-fechados', JSON.stringify([...DOBRAS])); break; }
     case 'conc-filtro': S.concFiltro = v; render(); break;
+    case 'cartao-ordem': S.cardOrdem = v; { const r = $('#cartoes-res'); if (r) r.innerHTML = cartoesResultado(); } document.querySelectorAll('[data-action="cartao-ordem"]').forEach(x => x.classList.toggle('on', x.dataset.v === v)); break;
     case 'conc-aba': S.concAba = v; S.concFiltro = 'todos'; S.concCartao = ''; render(); scrollTo(0, 0); break;
     case 'conc-cartao': S.view = 'conciliar'; S.concAba = 'cartao'; S.concCartao = id || ''; S.concFiltro = 'todos'; render(); scrollTo(0, 0); break;
     case 'ver-cartao': S.view = 'agenda'; S.agenda = 'cartoes'; render(); setTimeout(() => { const el = document.getElementById('cartao-' + id); if (el) { el.scrollIntoView({ block: 'start' }); scrollBy(0, -70); } }, 30); break;

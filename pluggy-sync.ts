@@ -66,7 +66,7 @@ const CATEGORIAS_PLUGGY = [
 const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const FIXOS = [
   [/ifood|\bifd\b|keeta|uber ?eats/, 'Delivery', ['delivery']],
-  [/\buber\b|(^|[^\d])99 ?(app|pop|taxi|tecnologia|\*)|99app|^99 /, 'Uber e táxi', ['uber', 'taxi']],
+  [/\buber\b|uber ?rides|\*uber|(^|[^\d])99 ?(app|pop|taxi|tecnologia|\*)|99app|^99 /, 'Uber e táxi', ['uber', 'taxi']],
 ];
 export function categoriaFixa(desc, categorias) {
   const d = ' ' + semAcento(desc) + ' ';
