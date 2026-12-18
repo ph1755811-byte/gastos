@@ -848,7 +848,9 @@ function viewFechamento() {
   const temDados = f.comDados.some(Boolean);
   return `<div class="monthnav"><button data-action="fech-ano" data-v="-1" aria-label="Ano anterior">‹</button><b>Fechamento ${ano}</b>
     <button data-action="fech-ano" data-v="1" aria-label="Próximo ano" ${ano >= +hoje.slice(0, 4) ? 'disabled' : ''}>›</button></div>
-  ${temDados ? `<section class="card fech"><div class="fech-wrap"><table class="fech-tbl"><thead>${cabec}</thead><tbody>${corpo}</tbody></table></div>
+  ${temDados ? `<button class="small fech-pdf" data-action="fech-pdf">⬇︎ Exportar PDF</button>
+  <div class="print-only"><h2>Fechamento ${ano}</h2><p>${esc(S.household?.name || 'Nossa casa')} · ${S.scope === 'casa' ? 'todos da casa' : esc(memberName(me()))} · gerado em ${L.fmtDate(hoje)}/${hoje.slice(0, 4)}</p></div>
+  <section class="card fech"><div class="fech-wrap"><table class="fech-tbl"><thead>${cabec}</thead><tbody>${corpo}</tbody></table></div>
     <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: por categoria; no cartão, pelo mês da fatura. Estornos abatem a categoria. Empréstimo recebido não é receita: fica fora do resultado e entra só na sobra de caixa. Os números batem com a Início. Toque numa categoria para ver os lançamentos.</p></section>`
     : `<section class="card muted">Sem lançamentos em ${ano}.</section>`}`;
 }
@@ -1926,6 +1928,8 @@ function onClick(e) {
     case 'inicio-mes': { const hoje = L.monthKey(L.todayISO()); S.inicioMes = +v === 0 ? hoje : L.addMonthKey(S.inicioMes || hoje, +v); if (S.inicioMes > hoje) S.inicioMes = hoje; render(); const c = el.dataset.fica && $('[data-dobra="categorias"]'); c ? scrollTo(0, c.getBoundingClientRect().top + scrollY - ($('header')?.offsetHeight || 60) - 8) : scrollTo(0, 0); break; }
     case 'kpi': kpiModal(v); break;
     case 'fechamento': S.view = 'fechamento'; render(); scrollTo(0, 0); break;
+    case 'fech-pdf': { const t = document.title; document.title = `Fechamento ${S.fechAno || L.todayISO().slice(0, 4)}`;
+      document.body.classList.add('imprimindo'); setTimeout(() => { window.print(); setTimeout(() => { document.body.classList.remove('imprimindo'); document.title = t; }, 500); }, 50); break; }
     case 'fech-ano': S.fechAno = (S.fechAno || +L.todayISO().slice(0, 4)) + +v; render(); break;
     case 'fech-cat': { const ano = S.fechAno || +L.todayISO().slice(0, 4), mk = L.monthKey(L.todayISO());
       S.view = 'lancamentos'; S.month = String(ano) === mk.slice(0, 4) ? mk : `${ano}-12`; S.busca = ''; S.fAcc = ''; S.fCat = v === 'Sem categoria' ? '__sem' : v; render(); scrollTo(0, 0); break; }
