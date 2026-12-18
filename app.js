@@ -61,6 +61,17 @@ async function boot() {
     await afterLogin();
   } catch (e) { console.error(e); document.body.innerHTML = `<div class="center"><h2>Não foi possível abrir</h2><p>${esc(e.message)}</p><button onclick="location.reload()">Tentar de novo</button></div>`; }
 }
+// lançamento manual que o banco também trouxe: fica o do banco (com a categoria escolhida à mão, se ele não tiver)
+async function removerManuaisDuplicados() {
+  const pares = L.manuaisDuplicados(S.transactions, id => !!accById(id)?.balance_at).filter(p => podeMexer(accById(p.manual.account_id)));
+  for (const { manual, banco } of pares) {
+    if (manual.category && (!banco.category || banco.status === 'a_conciliar'))
+      await db.update('transactions', banco.id, { category: manual.category, status: 'conciliado', ...(manual.project_id && !banco.project_id ? { project_id: manual.project_id } : {}) });
+    await db.remove('transactions', manual.id);
+  }
+  if (pares.length) { await reload(); toast(`${pares.length} lançamento${pares.length > 1 ? 's' : ''} manual${pares.length > 1 ? 'is' : ''} já ${pares.length > 1 ? 'vieram' : 'veio'} do banco — fiquei com o do banco`, 5000); }
+  return pares.length;
+}
 // dinheiro que saiu de uma conta da casa e entrou em outra (ex.: Pedro → Lari para pagar o cartão) é transferência
 async function marcarTransferenciasInternas() {
   const contas = new Set(S.accounts.filter(a => a.kind === 'conta').map(a => a.id));
@@ -107,12 +118,13 @@ async function afterLogin() {
   await reload();
   await safe(trocarParceladosManuais);
   await safe(marcarTransferenciasInternas);
+  await safe(removerManuaisDuplicados);
   await safe(autoConciliar);
   await garantirCategorias();
   await ensureRecurring();
   renderShell(); render();
   if (S.mostrarConvite) { S.mostrarConvite = false; conviteModal(); }
-  db.subscribe(debounce(async () => { await reload(); await safe(trocarParceladosManuais); await safe(marcarTransferenciasInternas); await safe(autoConciliar); if (L.monthKey(L.todayISO()) !== S.mesFixos) await ensureRecurring(); else await juntarFixosPrevistos(); renderSeguro(); }, 400));
+  db.subscribe(debounce(async () => { await reload(); await safe(trocarParceladosManuais); await safe(marcarTransferenciasInternas); await safe(removerManuaisDuplicados); await safe(autoConciliar); if (L.monthKey(L.todayISO()) !== S.mesFixos) await ensureRecurring(); else await juntarFixosPrevistos(); renderSeguro(); }, 400));
 }
 async function reload() { Object.assign(S, await db.loadAll()); }
 // atualização ao vivo: espera a pessoa terminar de digitar na tela antes de redesenhar
@@ -1549,6 +1561,14 @@ function txForm(t = {}) {
     }
     const n = parseInt(fd.parc || '1', 10), a = accById(fd.acc);
     if (n > 1 && a.kind === 'cartao') { await db.insert('transactions', L.splitInstallments({ ...base, source: t._source || 'manual' }, n, a.closing_day)); return; }
+    // o banco já trouxe este lançamento? então não cria de novo (só passa a categoria para o do banco)
+    if (a?.balance_at) {
+      const [par] = L.manuaisDuplicados([...S.transactions, { ...base, id: '_novo', source: 'manual' }], id => id === fd.acc).filter(p => p.manual.id === '_novo');
+      if (par) {
+        if (category && (!par.banco.category || par.banco.status === 'a_conciliar')) await db.update('transactions', par.banco.id, { category, status: 'conciliado' });
+        toast(`Esse lançamento já veio do banco (${L.fmtDate(par.banco.date)} · ${par.banco.description}) — não criei de novo`, 6000); return;
+      }
+    }
     const prev = L.findMatch(base, S.transactions.filter(x => x.status === 'previsto'), fd.acc);
     if (prev && await ask(`Isso é o "${prev.description}" previsto para ${L.fmtDate(prev.date)}? (OK = sim, confirmar o fixo)`)) {
       await db.update('transactions', prev.id, { ...base, description: prev.description, project_id: base.project_id || prev.project_id || null, category: category || prev.category, status: (category || prev.category) ? 'conciliado' : 'a_conciliar' });

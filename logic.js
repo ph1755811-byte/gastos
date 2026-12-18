@@ -69,6 +69,9 @@ export function countsInBalance(a, t) {
   // lançado com data futura (ex.: marcado como recebido antes do dia) ainda não está na conta
   if (t.date > todayISO()) return false;
   if (!a.balance_at) return true;
+  // conta ligada ao banco: baixa à mão de fixo, conta agendada ou obra não mexe no saldo (o banco é quem informa;
+  // quando o pagamento aparecer no extrato, ele é juntado a esta baixa)
+  if (!t.external_id && ['fixo', 'agenda', 'orcamento'].includes(t.source)) return false;
   const ref = Date.parse(a.balance_at), dia = todayISO(new Date(ref));
   if (t.date !== dia) return t.date > dia;
   // do mesmo dia: o que veio do banco (Open Finance) já está no saldo que o banco informou
@@ -455,6 +458,23 @@ export function transferenciasInternas(txs, ehContaDaCasa) {
     const e = entradas.filter(e => !usadas.has(e.id) && e.account_id !== s.account_id && Math.abs(e.amount + s.amount) < 0.01 && Math.abs(diffDays(e.date, s.date)) <= 3)
       .sort((a, b) => Math.abs(diffDays(a.date, s.date)) - Math.abs(diffDays(b.date, s.date)))[0];
     if (e) { usadas.add(e.id); pares.push({ sai: s, entra: e }); }
+  }
+  return pares;
+}
+
+/**
+ * Lançamento manual que o banco também trouxe (mesma conta, mesmo valor, até 3 dias de diferença): o do banco fica,
+ * o manual sai. Pareamento 1 para 1 (duas compras iguais só somem quando o banco trouxer as duas).
+ * temBanco(account_id): a conta recebe dados do banco (Open Finance). Devolve [{ manual, banco }].
+ */
+export function manuaisDuplicados(txs, temBanco, dias = 3) {
+  const manuais = txs.filter(t => !t.external_id && t.status !== 'previsto' && ['manual', 'atalho'].includes(t.source) && temBanco(t.account_id))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const usados = new Set(), pares = [];
+  for (const m of manuais) {
+    const b = txs.filter(b => b.external_id && !usados.has(b.id) && b.account_id === m.account_id && Math.abs(b.amount - m.amount) < 0.01 && Math.abs(diffDays(b.date, m.date)) <= dias)
+      .sort((x, y) => Math.abs(diffDays(x.date, m.date)) - Math.abs(diffDays(y.date, m.date)))[0];
+    if (b) { usados.add(b.id); pares.push({ manual: m, banco: b }); }
   }
   return pares;
 }
@@ -1125,7 +1145,7 @@ export function categoriaPorLoja(desc) {
 // saldo que o banco repassa de uma fatura para a outra (atraso, saldo anterior, fatura parcelada):
 // repete compras que já foram contadas, então é movimentação, não gasto. O "Crédito de atraso" é o par dele
 // (fecha a fatura antiga) e também não é pagamento nem estorno.
-export const SALDO_ROLADO = /^\s*(saldo em atraso|saldo anterior|saldo da fatura anterior|parcelamento de fatura|cr[eé]dito de atraso|encerramento de d[ií]vida)/i;
+export const SALDO_ROLADO = /^\s*(saldo em atraso|saldo anterior|saldo da fatura anterior|parcelamento de fatura|cr[eé]dito de atraso)/i;
 // </classificador>
 
 // ---------- aprendizado por palavras: o que vocês já classificaram ensina nomes parecidos ----------
