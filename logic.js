@@ -411,7 +411,9 @@ export function gastoVariavelMensal(txs, tipoConta, today, meses = 3) {
  * - receitas: entradas nas contas correntes, pela data, fora transferências/fatura/investimentos e fora
  *   categorias de gasto (entrada em categoria de gasto é estorno e abate o custo);
  * - custos por categoria: saídas − estornos da categoria; cartão pelo ciclo da fatura (mesGasto).
- * opts: { ano, mesGasto(t) -> 'YYYY-MM', ehConta(account_id), ehCartao(account_id), catGasto: Set }.
+ * opts: { ano, mesGasto(t) -> 'YYYY-MM', ehConta(account_id), ehCartao(account_id), catGasto: Set,
+ *   cartaoPorFatura: regime de caixa — compras do cartão ficam de fora e entra a linha "Fatura do cartão" com o que
+ *   foi pago no mês (detalhe por conta pagadora, nomeConta(account_id)) }.
  * Entrada de empréstimo vai para `financeiro` (fica fora do resultado, entra só na sobra de caixa).
  * Devolve { meses: [12 chaves], receitas, custos, financeiro: { cat: [12] }, comDados: [12 bool] }.
  */
@@ -440,13 +442,23 @@ export function caixaMensal(movs, saldoHoje, meses, hoje = todayISO()) {
 /** Entrada de empréstimo/financiamento na conta: é dinheiro de terceiros, não receita (vai para "movimentação financeira"). */
 export const EMPRESTIMO_RECEBIDO = /empr[eé]stimo|financiamento/i;
 
-export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto }) {
+export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto, cartaoPorFatura = false, nomeConta = () => 'Conta' }) {
   const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${pad(i + 1)}`);
   const idx = new Map(meses.map((m, i) => [m, i]));
   const receitas = {}, custos = {}, financeiro = {}, detalhe = {}, comDados = meses.map(() => false);
   const soma = (o, c, i, v) => { (o[c] ||= Array(12).fill(0))[i] += v; };
   for (const t of txs) {
-    if (t.status === 'previsto' || NAO_GASTO.has(t.category)) continue;
+    if (t.status === 'previsto') continue;
+    // regime de caixa: o cartão entra pela fatura paga (saída da conta), não pelas compras
+    if (cartaoPorFatura) {
+      if (!ehConta(t.account_id)) continue;
+      if (t.amount < 0 && t.category === 'Pagamento de fatura' && !SALDO_ROLADO.test(t.description || '')) {
+        const i = idx.get(monthKey(t.date)); if (i == null) continue;
+        soma(custos, 'Fatura do cartão', i, -t.amount); soma(detalhe['Fatura do cartão'] ||= {}, nomeConta(t.account_id), i, -t.amount); comDados[i] = true;
+        continue;
+      }
+    }
+    if (NAO_GASTO.has(t.category)) continue;
     // receita: pela data, só contas correntes
     if (t.amount > 0 && ehConta(t.account_id) && !catGasto.has(t.category)) {
       const i = idx.get(monthKey(t.date)); if (i == null) continue;
