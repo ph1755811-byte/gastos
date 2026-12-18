@@ -538,3 +538,4 @@ html, body { overflow-x: clip; }
 /* Extrato: botão do cartão em outra cor (roxo do cartão), separado das contas */
 .chips .chip-cartao { color: #6a0bb0; border-color: rgba(130, 10, 209, .35); background: rgba(130, 10, 209, .07); margin-left: .35rem; }
 .chips .chip-cartao.on { background: #820ad1; color: #fff; border-color: transparent; }
+.dup-par { border-top: 1px solid var(--line); padding-top: .4rem; margin-top: .4rem; }

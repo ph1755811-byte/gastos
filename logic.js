@@ -465,7 +465,8 @@ export function transferenciasInternas(txs, ehContaDaCasa) {
 /**
  * Lançamento manual que o banco também trouxe (mesma conta, mesmo valor, até 3 dias de diferença): o do banco fica,
  * o manual sai. Pareamento 1 para 1 (duas compras iguais só somem quando o banco trouxer as duas).
- * temBanco(account_id): a conta recebe dados do banco (Open Finance). Devolve [{ manual, banco }].
+ * temBanco(account_id): a conta recebe dados do banco (Open Finance). Devolve [{ manual, banco, certeza }]:
+ * certeza = mesma loja/pessoa ou mesma categoria (pode remover sozinho); senão é só "possível duplicado".
  */
 export function manuaisDuplicados(txs, temBanco, dias = 3) {
   const manuais = txs.filter(t => !t.external_id && t.status !== 'previsto' && ['manual', 'atalho'].includes(t.source) && temBanco(t.account_id))
@@ -474,9 +475,17 @@ export function manuaisDuplicados(txs, temBanco, dias = 3) {
   for (const m of manuais) {
     const b = txs.filter(b => b.external_id && !usados.has(b.id) && b.account_id === m.account_id && Math.abs(b.amount - m.amount) < 0.01 && Math.abs(diffDays(b.date, m.date)) <= dias)
       .sort((x, y) => Math.abs(diffDays(x.date, m.date)) - Math.abs(diffDays(y.date, m.date)))[0];
-    if (b) { usados.add(b.id); pares.push({ manual: m, banco: b }); }
+    if (b) { usados.add(b.id); pares.push({ manual: m, banco: b, certeza: mesmoLancamento(m, b) }); }
   }
   return pares;
+}
+/** Os dois falam da mesma loja/pessoa (alguma palavra do nome em comum) ou têm a mesma categoria. */
+function mesmoLancamento(m, b) {
+  if (m.category && b.category && m.category === b.category) return true;
+  if (m.merchant_key && b.merchant_key && m.merchant_key === b.merchant_key) return true;
+  const pal = d => new Set(nomeLoja(d).split(' ').filter(p => p.length >= 3));
+  const a = pal(m.description), c = pal(b.description);
+  return [...a].some(p => c.has(p));
 }
 
 /** Entrada de empréstimo/financiamento na conta: é dinheiro de terceiros, não receita (vai para "movimentação financeira"). */

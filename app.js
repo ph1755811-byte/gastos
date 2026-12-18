@@ -63,7 +63,11 @@ async function boot() {
 }
 // lançamento manual que o banco também trouxe: fica o do banco (com a categoria escolhida à mão, se ele não tiver)
 async function removerManuaisDuplicados() {
-  const pares = L.manuaisDuplicados(S.transactions, id => !!accById(id)?.balance_at).filter(p => podeMexer(accById(p.manual.account_id)));
+  const todos = L.manuaisDuplicados(S.transactions, id => !!accById(id)?.balance_at).filter(p => podeMexer(accById(p.manual.account_id)));
+  // só bate valor e data: não apaga, mostra no Conciliar para você decidir ("são diferentes" fica lembrado)
+  const ok = new Set(JSON.parse(localStorage.getItem('dup-diferentes') || '[]'));
+  S.dupSuspeitos = todos.filter(p => !p.certeza && !ok.has(p.manual.id + '|' + p.banco.id));
+  const pares = todos.filter(p => p.certeza);
   for (const { manual, banco } of pares) {
     if (manual.category && (!banco.category || banco.status === 'a_conciliar'))
       await db.update('transactions', banco.id, { category: manual.category, status: 'conciliado', ...(manual.project_id && !banco.project_id ? { project_id: manual.project_id } : {}) });
@@ -750,11 +754,14 @@ function viewConciliar() {
     </form>`;
   };
   const dups = fixosDup();
+  const sus = (S.dupSuspeitos || []).filter(p => S.transactions.some(t => t.id === p.manual.id));
+  const susCard = sus.length ? `<section class="card alert"><h3>Possível duplicado</h3><p class="small muted">Você lançou à mão e o banco trouxe um lançamento com o mesmo valor e data próxima, mas com outro nome. Confira:</p>
+    ${sus.map(p => `<div class="dup-par"><ul class="txlist">${txRow(p.manual)}${txRow(p.banco)}</ul><div class="row end acts"><button class="small ghost" data-action="dupm-nao" data-id="${p.manual.id}" data-v="${p.banco.id}">São diferentes</button><button class="small primary" data-action="dupm-sim" data-id="${p.manual.id}" data-v="${p.banco.id}">É o mesmo (apagar o manual)</button></div></div>`).join('')}</section>` : '';
   const dupCard = dups.length ? `<section class="card alert dup-fixo"><h3>Fixo lançado duas vezes?</h3>
     <p class="small">O banco trouxe ${dups.length > 1 ? 'estes pagamentos' : 'este pagamento'} e o fixo também foi baixado à mão. Ao juntar, fica só o do banco (com a categoria do fixo) e o lançado à mão sai.</p>
     ${dups.map(p => `<div class="par"><ul class="txlist">${txRow(p.fixo)}${txRow(p.banco)}</ul><div class="row end"><button class="small ghost" data-action="dup-nao" data-id="${p.fixo.id}">Não é o mesmo</button><button class="primary small" data-action="dup-juntar" data-id="${p.fixo.id}">Juntar</button></div></div>`).join('')}
     ${dups.length > 1 ? `<button class="primary" data-action="dup-juntar" data-id="">Juntar os ${dups.length}</button>` : ''}</section>` : '';
-  return `${abas}${S.concAba === 'conta' ? dupCard : ''}${pend.length ? `<section class="card assist-conc">
+  return `${abas}${susCard}${S.concAba === 'conta' ? dupCard : ''}${pend.length ? `<section class="card assist-conc">
       <div class="row"><h3>Assistente conciliador</h3><small class="muted">${pend.length} pendente${pend.length > 1 ? 's' : ''}</small></div>
       ${qtdSug ? `<p class="small">Já sei a categoria de <b>${qtdSug} de ${pend.length}</b> lançamentos (${comSug.length} loja${comSug.length > 1 ? 's' : ''}). Confira abaixo e aceite tudo de uma vez — as próximas compras nesses lugares já chegam conciliadas.</p>
         <button class="primary" data-action="conc-tudo">Aceitar ${qtdSug} sugest${qtdSug > 1 ? 'ões' : 'ão'}</button>`
@@ -1562,19 +1569,22 @@ function txForm(t = {}) {
     const n = parseInt(fd.parc || '1', 10), a = accById(fd.acc);
     if (n > 1 && a.kind === 'cartao') { await db.insert('transactions', L.splitInstallments({ ...base, source: t._source || 'manual' }, n, a.closing_day)); return; }
     // o banco já trouxe este lançamento? então não cria de novo (só passa a categoria para o do banco)
+    let diferenteDe = null;
     if (a?.balance_at) {
       const [par] = L.manuaisDuplicados([...S.transactions, { ...base, id: '_novo', source: 'manual' }], id => id === fd.acc).filter(p => p.manual.id === '_novo');
-      if (par) {
+      if (par && (par.certeza || await ask(`O banco já trouxe ${money(par.banco.amount)} em ${L.fmtDate(par.banco.date)}: "${par.banco.description}". É este mesmo lançamento? (OK = sim, não criar de novo · Cancelar = são diferentes, criar)`))) {
         if (category && (!par.banco.category || par.banco.status === 'a_conciliar')) await db.update('transactions', par.banco.id, { category, status: 'conciliado' });
         toast(`Esse lançamento já veio do banco (${L.fmtDate(par.banco.date)} · ${par.banco.description}) — não criei de novo`, 6000); return;
       }
+      if (par) diferenteDe = par.banco.id;   // você disse que são diferentes: não perguntar de novo
     }
     const prev = L.findMatch(base, S.transactions.filter(x => x.status === 'previsto'), fd.acc);
     if (prev && await ask(`Isso é o "${prev.description}" previsto para ${L.fmtDate(prev.date)}? (OK = sim, confirmar o fixo)`)) {
       await db.update('transactions', prev.id, { ...base, description: prev.description, project_id: base.project_id || prev.project_id || null, category: category || prev.category, status: (category || prev.category) ? 'conciliado' : 'a_conciliar' });
       return;
     }
-    await db.insert('transactions', { ...base, source: t._source || 'manual' });
+    const [novoTx] = await db.insert('transactions', { ...base, source: t._source || 'manual' }) || [];
+    if (diferenteDe && novoTx?.id) { const k = JSON.parse(localStorage.getItem('dup-diferentes') || '[]'); k.push(novoTx.id + '|' + diferenteDe); localStorage.setItem('dup-diferentes', JSON.stringify(k)); }
   });
   const d = $('#fdesc'), c = $('#txcat');
   d?.addEventListener('change', () => { if (!c.value) c.value = ruleCat(L.merchantKey(d.value)) || ''; });
@@ -2022,6 +2032,11 @@ function onClick(e) {
     case 'cat-edit': categoriaForm((S.categories || []).find(c => c.id === id)); break;
     case 'meta-extrato': S.view = 'lancamentos'; S.fCat = v; S.busca = ''; S.month = L.monthKey(L.todayISO()); render(); break;
     case 'rec-new': recForm(); break;
+    case 'dupm-sim': go(async () => { const m = S.transactions.find(t => t.id === id), b = S.transactions.find(t => t.id === v); if (!m || !b) return;
+      if (m.category && (!b.category || b.status === 'a_conciliar')) await db.update('transactions', b.id, { category: m.category, status: 'conciliado' });
+      await db.remove('transactions', m.id); S.dupSuspeitos = (S.dupSuspeitos || []).filter(p => p.manual.id !== id); toast('Fiquei com o do banco ✓'); await reload(); render(); }); break;
+    case 'dupm-nao': { const k = JSON.parse(localStorage.getItem('dup-diferentes') || '[]'); k.push(id + '|' + v); localStorage.setItem('dup-diferentes', JSON.stringify(k));
+      S.dupSuspeitos = (S.dupSuspeitos || []).filter(p => p.manual.id !== id); render(); break; }
     case 'fixo-antecipar': go(async () => {   // fixo de um mês seguinte já pago: lança como pago hoje, ligado ao mês dele
       const r = S.recurring.find(r => r.id === id); if (!r) return;
       const [row] = L.recurringToCreate([r], S.transactions, v);
