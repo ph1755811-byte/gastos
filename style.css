@@ -417,3 +417,21 @@ html, body { overflow-x: clip; }
 .monthnav button:disabled { opacity: .35; }
 .tbl tr.est td { font-style: italic; opacity: .75; }
 .pg.feito .pg-tit, .pg.feito .pg-val { opacity: .8; }
+/* fechamento: tabela larga com a 1ª coluna fixa */
+.fech-link { width: 100%; margin: .2rem 0 .8rem; }
+.fech { padding-left: 0; padding-right: 0; }
+.fech > p { padding: 0 1rem; }
+.fech-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.fech-tbl { border-collapse: separate; border-spacing: 0; font-size: .78rem; min-width: 100%; }
+.fech-tbl th, .fech-tbl td { padding: .42rem .55rem; white-space: nowrap; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.fech-tbl thead th { color: var(--muted); font-weight: 600; text-transform: capitalize; }
+.fech-tbl thead th.atual { color: var(--text, inherit); }
+.fech-tbl tbody th { text-align: left; font-weight: 500; position: sticky; left: 0; background: var(--card); z-index: 1; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
+.fech-tbl thead th:first-child { position: sticky; left: 0; background: var(--card); z-index: 2; }
+.fech-tbl tr.grp th, .fech-tbl tr.grp td { font-weight: 700; background: var(--line); }
+.fech-tbl tr.grp th { background: color-mix(in srgb, var(--card) 88%, #fff 12%); }
+.fech-tbl tr.sub th { padding-left: 1.2rem; font-weight: 400; }
+.fech-tbl tr.res th, .fech-tbl tr.res td { font-weight: 700; border-top: 2px solid var(--line-2); }
+.fech-tbl tr.pct td, .fech-tbl tr.pct th { color: var(--muted); font-size: .72rem; }
+.fech-tbl td.tot, .fech-tbl th.tot { font-weight: 700; border-left: 1px solid var(--line-2); }
+.fech-tbl tr.link { cursor: pointer; }

@@ -372,11 +372,12 @@ function render() {
   const pend = scopeTx().filter(t => t.status === 'a_conciliar').length;   // igual à tela: sem contas arquivadas
   const bp = $('#b-conciliar'); if (bp) bp.textContent = pend || '';
   const v = $('#view'); if (!v) return;
-  v.innerHTML = ({ inicio: viewInicio, lancamentos: viewLancamentos, conciliar: viewConciliar, agenda: viewAgenda, obras: viewObras, orcamentos: viewOrcamentos, mais: viewMais })[S.view]();
+  v.innerHTML = ({ inicio: viewInicio, lancamentos: viewLancamentos, conciliar: viewConciliar, agenda: viewAgenda, obras: viewObras, orcamentos: viewOrcamentos, mais: viewMais, fechamento: viewFechamento })[S.view]();
   if (S.view === 'inicio') notifyAlerts();
   if (S.view === 'mais') safe(carregarOF);
   if (S.view === 'lancamentos') ligarExtrato();
   if (S.view === 'agenda' && S.agenda === 'cartoes') ligarCartoes();
+  if (S.view === 'fechamento') { const w = $('.fech-wrap'); if (w) w.scrollLeft = w.scrollWidth; }   // abre nos meses mais recentes
   ligarDobras();
   ligarAssistente();
 }
@@ -543,6 +544,7 @@ function viewInicio() {
     ${atual ? `<div class="card kpi" data-action="kpi" data-v="previsto"><small>Saldo no fim do mês${info}</small><b class="${previsto < 0 ? 'neg' : 'pos'}">${money(previsto)}</b><small>hoje <span class="${saldo < 0 ? 'neg' : 'pos'}">${money(saldo)}</span></small></div>`
       : `<div class="card kpi" data-action="kpi" data-v="saldo"><small>Saldo em conta hoje${info}</small><b class="${saldo < 0 ? 'neg' : 'pos'}">${money(saldo)}</b></div>`}
   </section>
+  <button class="ghost fech-link" data-action="fechamento">📊 Fechamento do ano — mês a mês</button>
   <section class="card"><h3>Contas</h3><ul class="list">${contas.map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span></span><b class="${balance(a) < 0 ? 'neg' : 'pos'}">${money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma conta</li>'}${bens.map(a => `<li data-action="ben-saldo" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)} <small>· benefício${S.scope === 'casa' ? ' · ' + esc(memberName(a.owner_id)) : ''}</small></span></span><b class="${balance(a) < 0 ? 'neg' : 'pos'}">${money(balance(a))}</b></li>`).join('')}</ul></section>
   <section class="card"><h3>Faturas</h3><ul class="list">${cards.map(c => { const i = invoices(c).find(x => x.status === 'aberta') || invoices(c).at(-1); return `<li data-action="ver-cartao" data-id="${c.id}"><span class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}<br><small>aberta · vence ${L.fmtDate(i.dueDate)}</small></span></span><b>${money(i.total)}</b></li>`; }).join('') || '<li class="muted">Nenhum cartão</li>'}</ul></section>
   <section class="card" data-dobra="categorias"><div class="row"><h3>Gastos de ${nomeMes} por categoria</h3>
@@ -810,9 +812,45 @@ function viewFixos() {
   <button class="primary block" data-action="rec-new">+ Novo fixo ou recebimento</button>`;
 }
 
+// ================================================================ fechamento: receitas, custos por categoria e resultado, mês a mês
+function viewFechamento() {
+  const hoje = L.todayISO(), mkHoje = L.monthKey(hoje), ano = S.fechAno || +hoje.slice(0, 4);
+  const contaIds = new Set(scopeAccounts().filter(a => a.kind === 'conta').map(a => a.id));
+  const catGasto = new Set(catNomes('gasto'));
+  const f = L.fechamentoAno(scopeTx(), { ano, catGasto,
+    ehConta: id => contaIds.has(id), ehCartao: id => accById(id)?.kind === 'cartao',
+    mesGasto: t => { const a = accById(t.account_id); return a?.kind === 'cartao' ? L.competenciaCartao(t.date, a.closing_day || 1, a.due_day || 8) : L.monthKey(t.date); } });
+  const tot = arr => L.round2(arr.reduce((a, b) => a + b, 0));
+  const somaCol = o => f.meses.map((_, i) => L.round2(Object.values(o).reduce((a, v) => a + v[i], 0)));
+  const rec = somaCol(f.receitas), cus = somaCol(f.custos), res = rec.map((v, i) => L.round2(v - cus[i]));
+  const ativo = i => f.comDados[i] && f.meses[i] <= mkHoje;           // mês com lançamentos (e não futuro)
+  const n = v => S.ocultar ? '•••' : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const cel = (v, i, cls = '') => `<td class="${cls}">${ativo(i) ? (Math.abs(v) < 0.005 ? '<span class="muted">–</span>' : n(v)) : ''}</td>`;
+  const totCel = (arr, cls = '') => `<td class="tot ${cls}">${n(tot(arr.filter((_, i) => ativo(i))))}</td>`;
+  const ordem = o => Object.entries(o).sort((a, b) => tot(b[1]) - tot(a[1]));
+  const linha = (nome, arr, cls, extra = '') => `<tr class="${cls}" ${extra}><th>${nome}</th>${arr.map((v, i) => cel(v, i)).join('')}${totCel(arr)}</tr>`;
+  const cabec = `<tr><th></th>${f.meses.map(m => `<th class="${m === mkHoje ? 'atual' : ''}">${L.monthLabel(m).slice(0, 3)}${m === mkHoje ? '*' : ''}</th>`).join('')}<th class="tot">Total</th></tr>`;
+  const corpo = [
+    linha('Receitas', rec, 'grp'),
+    ...ordem(f.receitas).map(([c, arr]) => linha(esc(c), arr, 'sub')),
+    linha('(−) Custos', cus, 'grp'),
+    ...ordem(f.custos).map(([c, arr]) => `<tr class="sub link" data-action="fech-cat" data-v="${esc(c)}"><th>${esc(c)}</th>${arr.map((v, i) => cel(v, i)).join('')}${totCel(arr)}</tr>`),
+    `<tr class="res"><th>(=) Resultado</th>${res.map((v, i) => cel(v, i, v < 0 ? 'neg' : 'pos')).join('')}${totCel(res, tot(res.filter((_, i) => ativo(i))) < 0 ? 'neg' : 'pos')}</tr>`,
+    `<tr class="pct"><th>% da receita</th>${res.map((v, i) => `<td>${ativo(i) && rec[i] ? Math.round(v / rec[i] * 100) + '%' : ''}</td>`).join('')}<td class="tot">${(() => { const r = tot(rec.filter((_, i) => ativo(i))); return r ? Math.round(tot(res.filter((_, i) => ativo(i))) / r * 100) + '%' : ''; })()}</td></tr>`,
+  ].join('');
+  const temDados = f.comDados.some(Boolean);
+  return `<div class="monthnav"><button data-action="fech-ano" data-v="-1" aria-label="Ano anterior">‹</button><b>Fechamento ${ano}</b>
+    <button data-action="fech-ano" data-v="1" aria-label="Próximo ano" ${ano >= +hoje.slice(0, 4) ? 'disabled' : ''}>›</button></div>
+  ${temDados ? `<section class="card fech"><div class="fech-wrap"><table class="fech-tbl"><thead>${cabec}</thead><tbody>${corpo}</tbody></table></div>
+    <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: por categoria; no cartão, pelo mês da fatura. Estornos abatem a categoria. Os números batem com a Início. Toque numa categoria para ver os lançamentos.</p></section>`
+    : `<section class="card muted">Sem lançamentos em ${ano}.</section>`}`;
+}
+
 function viewMais() {
   const info = db.ingestInfo(S.me);
-  return `<section class="card"><div class="row"><h3>Contas e cartões</h3><button class="small" data-action="account-new">+ Adicionar</button></div>
+  return `<section class="card"><div class="row"><h3>Fechamento</h3><button class="small" data-action="fechamento">Abrir</button></div>
+    <p class="small muted">Receitas, custos por categoria e resultado, mês a mês, com o total do ano.</p></section>
+  <section class="card"><div class="row"><h3>Contas e cartões</h3><button class="small" data-action="account-new">+ Adicionar</button></div>
     <ul class="list">${S.accounts.filter(a => !a.archived).map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)} <small>· ${esc(memberName(a.owner_id))}</small></span></span><b>${a.kind === 'cartao' ? 'fatura' : money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma ainda.</li>'}</ul></section>
   <section class="card"><h3>Open Finance (Meu Pluggy)</h3><div id="ofbox"><p class="small muted">Carregando…</p></div></section>
   <section class="card"><h3>Importar extrato ou fatura do Nubank</h3>
@@ -1880,6 +1918,10 @@ function onClick(e) {
     }); break;
     case 'inicio-mes': { const hoje = L.monthKey(L.todayISO()); S.inicioMes = +v === 0 ? hoje : L.addMonthKey(S.inicioMes || hoje, +v); if (S.inicioMes > hoje) S.inicioMes = hoje; render(); const c = el.dataset.fica && $('[data-dobra="categorias"]'); c ? scrollTo(0, c.getBoundingClientRect().top + scrollY - ($('header')?.offsetHeight || 60) - 8) : scrollTo(0, 0); break; }
     case 'kpi': kpiModal(v); break;
+    case 'fechamento': S.view = 'fechamento'; render(); scrollTo(0, 0); break;
+    case 'fech-ano': S.fechAno = (S.fechAno || +L.todayISO().slice(0, 4)) + +v; render(); break;
+    case 'fech-cat': { const ano = S.fechAno || +L.todayISO().slice(0, 4), mk = L.monthKey(L.todayISO());
+      S.view = 'lancamentos'; S.month = String(ano) === mk.slice(0, 4) ? mk : `${ano}-12`; S.busca = ''; S.fAcc = ''; S.fCat = v === 'Sem categoria' ? '__sem' : v; render(); scrollTo(0, 0); break; }
     case 'kpi-extrato': closeModal(); S.view = 'lancamentos'; S.month = S.inicioMes || L.monthKey(L.todayISO()); S.busca = ''; S.fAcc = ''; S.fCat = ''; render(); scrollTo(0, 0); break;
     case 'cat-mes': S.view = 'lancamentos'; S.month = S.inicioMes || L.monthKey(L.todayISO()); S.busca = ''; S.fAcc = ''; S.fCat = v === 'Sem categoria' ? '__sem' : v; render(); scrollTo(0, 0); break;
     case 'olho': S.ocultar = !S.ocultar; localStorage.setItem('ocultar-valores', S.ocultar ? '1' : ''); el.innerHTML = svg(OLHO[S.ocultar ? 1 : 0]); render(); break;
