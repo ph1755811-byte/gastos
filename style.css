@@ -465,3 +465,7 @@ html, body { overflow-x: clip; }
 .fech-tbl tr.sep th, .fech-tbl tr.sep td { border-top: 1.2rem solid var(--card); }
 @media print { body.imprimindo .fech-tbl tr.det th, body.imprimindo .fech-tbl tr.det td { color: #444 !important; } body.imprimindo .fech-tbl tr.sep th, body.imprimindo .fech-tbl tr.sep td { border-top: 4mm solid #fff; } }
 .fech-tbl tr.det.info th { text-transform: none; }
+
+/* 7 abas: pílula do ícone mais estreita e texto um pouco menor */
+.tabs button { font-size: .6rem; min-width: 0; }
+.tabs button > svg { padding: 3px 10px; }

@@ -251,12 +251,13 @@ const ICON = {
   conciliar: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16.5 9.5"/>',
   agenda: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   orcamentos: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+  fechamento: '<path d="M4 20h16"/><path d="M7 16v-5M12 16V7M17 16v-8"/>',
   mais: '<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>',
 };
 const OLHO = ['<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   '<path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.9 0 3.6-.6 5-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'];
 const svg = (d, vb = '0 0 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
-const TABS = [['inicio', 'Início'], ['lancamentos', 'Extrato'], ['conciliar', 'Conciliar'], ['agenda', 'Contas'], ['orcamentos', 'Orçamentos'], ['mais', 'Mais']];
+const TABS = [['inicio', 'Início'], ['lancamentos', 'Extrato'], ['conciliar', 'Conciliar'], ['agenda', 'Contas'], ['orcamentos', 'Orçamentos'], ['fechamento', 'Fechamento'], ['mais', 'Mais']];
 function renderShell() {
   document.body.innerHTML = `
   <header class="top">
@@ -548,7 +549,6 @@ function viewInicio() {
     ${atual ? `<div class="card kpi" data-action="kpi" data-v="previsto"><small>Saldo no fim do mês${info}</small><b class="${previsto < 0 ? 'neg' : 'pos'}">${money(previsto)}</b><small>hoje <span class="${saldo < 0 ? 'neg' : 'pos'}">${money(saldo)}</span></small></div>`
       : `<div class="card kpi" data-action="kpi" data-v="saldo"><small>Saldo em conta hoje${info}</small><b class="${saldo < 0 ? 'neg' : 'pos'}">${money(saldo)}</b></div>`}
   </section>
-  <button class="ghost fech-link" data-action="fechamento">📊 Fechamento do ano — mês a mês</button>
   <section class="card"><h3>Contas</h3><ul class="list">${contas.map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span></span><b class="${balance(a) < 0 ? 'neg' : 'pos'}">${money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma conta</li>'}${bens.map(a => `<li data-action="ben-saldo" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)} <small>· benefício${S.scope === 'casa' ? ' · ' + esc(memberName(a.owner_id)) : ''}</small></span></span><b class="${balance(a) < 0 ? 'neg' : 'pos'}">${money(balance(a))}</b></li>`).join('')}</ul></section>
   <section class="card"><h3>Faturas</h3><ul class="list">${cards.map(c => { const i = invoices(c).find(x => x.status === 'aberta') || invoices(c).at(-1); return `<li data-action="ver-cartao" data-id="${c.id}"><span class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}<br><small>aberta · vence ${L.fmtDate(i.dueDate)}</small></span></span><b>${money(i.total)}</b></li>`; }).join('') || '<li class="muted">Nenhum cartão</li>'}</ul></section>
   <section class="card" data-dobra="categorias"><div class="row"><h3>Gastos de ${nomeMes} por categoria</h3>
@@ -858,7 +858,9 @@ function viewFechamento() {
     linha('(−) Custos', cus, 'grp'),
     ...ordem(f.custos).flatMap(([c, arr]) => { const aberta = !fechadas.has(c), det = ordem(f.detalhe[c] || {});
       return [`<tr class="sub link" data-action="fech-toggle" data-v="${esc(c)}"><th>${det.length ? (aberta ? '▾ ' : '▸ ') : ''}${esc(c)}</th>${arr.map((v, i) => cel(v, i)).join('')}${totCel(arr)}</tr>`,
-        ...(aberta ? det.map(([nm, a2]) => `<tr class="det link" data-action="fech-cat" data-v="${esc(c)}"><th>${esc(nm)}</th>${a2.map((v, i) => cel(v, i)).join('')}${totCel(a2)}</tr>`) : [])]; }),
+        ...(aberta ? det.map(([nm, a2]) => { const ir = mk => `data-action="fech-ir" data-v="${esc(c)}" data-nome="${esc(nm)}" data-mes="${mk}"`;
+          const ultimoMes = f.meses.filter((_, i) => ativo(i) && Math.abs(a2[i]) > 0.004).at(-1) || mkHoje;
+          return `<tr class="det link"><th ${ir(ultimoMes)}>${esc(nm)}</th>${a2.map((v, i) => cel(v, i).replace('<td', `<td ${ir(f.meses[i])}`)).join('')}<td class="tot" ${ir(ultimoMes)}>${n(tot(a2.filter((_, i) => ativo(i))))}</td></tr>`; }) : [])]; }),
     `<tr class="res"><th>(=) Resultado</th>${res.map((v, i) => cel(v, i, v < 0 ? 'neg' : 'pos')).join('')}${totCel(res, tot(res.filter((_, i) => ativo(i))) < 0 ? 'neg' : 'pos')}</tr>`,
     `<tr class="pct"><th>% da receita</th>${res.map((v, i) => `<td>${ativo(i) && rec[i] ? Math.round(v / rec[i] * 100) + '%' : ''}</td>`).join('')}<td class="tot">${(() => { const r = tot(rec.filter((_, i) => ativo(i))); return r ? Math.round(tot(res.filter((_, i) => ativo(i))) / r * 100) + '%' : ''; })()}</td></tr>`,
     ...(temFin ? [linha("Empréstimos recebidos (fora do resultado)", fin, "det fin info")] : []),
@@ -876,9 +878,7 @@ function viewFechamento() {
 
 function viewMais() {
   const info = db.ingestInfo(S.me);
-  return `<section class="card"><div class="row"><h3>Fechamento</h3><button class="small" data-action="fechamento">Abrir</button></div>
-    <p class="small muted">Receitas, custos por categoria e resultado, mês a mês, com o total do ano.</p></section>
-  <section class="card"><div class="row"><h3>Contas e cartões</h3><button class="small" data-action="account-new">+ Adicionar</button></div>
+  return `<section class="card"><div class="row"><h3>Contas e cartões</h3><button class="small" data-action="account-new">+ Adicionar</button></div>
     <ul class="list">${S.accounts.filter(a => !a.archived).map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)} <small>· ${esc(memberName(a.owner_id))}</small></span></span><b>${a.kind === 'cartao' ? 'fatura' : money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma ainda.</li>'}</ul></section>
   <section class="card"><h3>Open Finance (Meu Pluggy)</h3><div id="ofbox"><p class="small muted">Carregando…</p></div></section>
   <section class="card"><h3>Importar extrato ou fatura do Nubank</h3>
@@ -1951,6 +1951,11 @@ function onClick(e) {
       document.body.classList.add('imprimindo'); setTimeout(() => { window.print(); setTimeout(() => { document.body.classList.remove('imprimindo'); document.title = t; }, 500); }, 50); break; }
     case 'fech-toggle': { const st = new Set(S.fechFechadas || []); st.has(v) ? st.delete(v) : st.add(v); S.fechFechadas = [...st]; const y = scrollY, x = $('.fech-wrap')?.scrollLeft; render(); scrollTo(0, y); const w2 = $('.fech-wrap'); if (w2 && x != null) w2.scrollLeft = x; break; }
     case 'fech-todas': S.fechFechadas = v === 'abrir' ? [] : null; if (v !== 'abrir') { const c = document.querySelectorAll('[data-action=fech-toggle]'); S.fechFechadas = [...c].map(e => e.dataset.v); } render(); break;
+    case 'fech-ir': { // despesa do Fechamento → Extrato daquele mês, já filtrado no lançamento
+      S.view = 'lancamentos'; S.fAcc = ''; S.fTipo = ''; S.month = el.dataset.mes || L.monthKey(L.todayISO());
+      if (v === 'Fatura do cartão') { S.busca = ''; S.fCat = 'Pagamento de fatura'; }
+      else { S.fCat = v === 'Sem categoria' ? '__sem' : v; S.busca = el.dataset.nome === 'Sem Descrição' ? '' : el.dataset.nome; }
+      render(); scrollTo(0, 0); break; }
     case 'fech-ano': S.fechAno = (S.fechAno || +L.todayISO().slice(0, 4)) + +v; render(); break;
     case 'fech-cat': { const ano = S.fechAno || +L.todayISO().slice(0, 4), mk = L.monthKey(L.todayISO());
       S.view = 'lancamentos'; S.month = String(ano) === mk.slice(0, 4) ? mk : `${ano}-12`; S.busca = ''; S.fAcc = ''; S.fCat = v === 'Sem categoria' ? '__sem' : v; render(); scrollTo(0, 0); break; }
