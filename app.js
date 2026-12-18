@@ -611,7 +611,13 @@ function extratoFiltrados() {
   const q = normTxt(S.busca || '').trim();
   let tx = scopeTx();
   if (!q) tx = tx.filter(t => L.monthKey(t.date) === S.month);        // com busca, procura em todos os meses
-  if (S.scope === 'casa' && S.owner !== 'todos') tx = tx.filter(t => ownerOf(t) === S.owner);
+  const cartaoSel = String(S.owner || '').startsWith('cartao:') ? S.owner.slice(7) : null;
+  if (cartaoSel) tx = tx.filter(t => t.account_id === cartaoSel);
+  else {
+    // lançamentos do cartão ficam no botão do cartão (a busca e o filtro de conta continuam achando tudo)
+    if (!q && !S.fAcc) tx = tx.filter(t => accById(t.account_id)?.kind !== 'cartao');
+    if (S.scope === 'casa' && S.owner && S.owner !== 'todos') tx = tx.filter(t => ownerOf(t) === S.owner);
+  }
   if (S.fCat) tx = tx.filter(t => S.fCat === '__sem' ? !t.category : t.category === S.fCat);
   if (S.fAcc) tx = tx.filter(t => t.account_id === S.fAcc);
   // todas as palavras, em qualquer ordem ("joao pix" acha "Transferência enviada pelo Pix - JOÃO")
@@ -645,7 +651,11 @@ function extratoResultado() {
     <div class="card txlist">${blocos || `<p class="muted pad">${S.busca || S.fCat || S.fAcc || S.fTipo ? 'Nada encontrado com esses filtros.' : 'Nenhum lançamento neste mês.'}</p>`}</div>`;
 }
 function viewLancamentos() {
-  const chips = S.scope === 'casa' ? `<div class="chips">${[['todos', 'Todos'], ...S.members.map(m => [m.id, m.name])].map(([v, n]) => `<button data-action="owner" data-v="${v}" class="${S.owner === v ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>` : '';
+  // contas (todos / cada pessoa) e, ao lado, cada cartão: os lançamentos do cartão ficam só no botão dele
+  const cartoesExt = scopeAccounts().filter(a => a.kind === 'cartao');
+  const opcoes = [...(S.scope === 'casa' ? [['todos', 'Todos'], ...S.members.map(m => [m.id, m.name])] : [['todos', 'Minhas contas']]),
+    ...cartoesExt.map(c => ['cartao:' + c.id, (S.scope === 'casa' && cartoesExt.length > 1 ? `${c.name} · ${memberName(c.owner_id)}` : c.name)])];
+  const chips = `<div class="chips scroll">${opcoes.map(([v, n]) => `<button data-action="owner" data-v="${v}" class="${(S.owner || 'todos') === v ? 'on' : ''}${v.startsWith('cartao:') ? ' chip-cartao' : ''}">${esc(n)}</button>`).join('')}</div>`;
   const usadas = [...new Set(scopeTx().map(t => t.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const contas = scopeAccounts();
   const filtros = S.busca || S.fCat || S.fAcc || S.fTipo;
