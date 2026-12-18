@@ -460,10 +460,11 @@ function kpiModal(qual) {
     entradas: `<h2>Entradas em ${k.nomeMes}</h2>
       <p class="small">Dinheiro que entrou nas suas <b>contas</b> com data em ${k.nomeMes}: salário, adiantamento, vale-transporte, rendimentos… Entrada numa categoria de gasto (um estorno no Mercado, por exemplo) não entra aqui: ela já abate o gasto dessa categoria.</p>
       <div class="conta">${linha('Total', money(k.entradas), 'tot', k.entradas)}</div>
-      <p class="small muted">Não contam: transferência entre as suas próprias contas e valores ainda só previstos (o salário do dia 30, por exemplo, entra quando cair no banco).</p>`,
-    resultado: `<h2>Sobra de ${k.nomeMes}</h2>
-      <p class="small">Quanto sobrou (ou faltou) no mês: o que entrou menos o que foi gasto.</p>
-      <div class="conta">${linha('Entradas', money(k.entradas), '', k.entradas)}${linha('− Gastos', money(-k.totGasto), '', -1)}${linha('= Sobra', money(L.round2(k.entradas - k.totGasto)), 'tot', k.entradas - k.totGasto)}</div>
+      <p class="small muted">Não contam: transferência entre as suas próprias contas, valores ainda só previstos (o salário do dia 30, por exemplo, entra quando cair no banco) e empréstimo recebido, que é dinheiro emprestado e não receita${k.emprestimos ? ` (${money(k.emprestimos)} neste mês, mostrado no Resultado)` : ''}.</p>`,
+    resultado: `<h2>Resultado de ${k.nomeMes}</h2>
+      <p class="small">Quanto sobrou (ou faltou) no mês: o que entrou menos o que foi gasto. Empréstimo recebido não entra no resultado; ele aparece embaixo, na sobra de caixa.</p>
+      <div class="conta">${linha('Entradas', money(k.entradas), '', k.entradas)}${linha('− Gastos', money(-k.totGasto), '', -1)}${linha('= Resultado', money(L.round2(k.entradas - k.totGasto)), 'tot', k.entradas - k.totGasto)}
+        ${k.emprestimos ? linha('+ Empréstimo recebido', money(k.emprestimos), '', 1) + linha('= Sobra de caixa', money(L.round2(k.entradas - k.totGasto + k.emprestimos)), 'tot', k.entradas - k.totGasto + k.emprestimos) : ''}</div>
       <p class="small muted">Negativo quer dizer que o mês gastou mais do que entrou até agora — normal no começo do mês, antes do salário.</p>`,
     previsto: `<h2>Saldo no fim do mês</h2>
       <p class="small">Quanto deve sobrar nas contas no último dia do mês, se tudo o que está agendado acontecer.</p>
@@ -513,13 +514,16 @@ function viewInicio() {
   const cats = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
   const totGasto = L.round2(sum(cats.map(c => c[1]))), maxCat = cats[0]?.[1] || 1;
   const totAnt = L.round2(sum(Object.values(antCat)));
-  const entradas = L.round2(sum(tx.filter(t => L.monthKey(t.date) === sel && t.status !== 'previsto' && !L.NAO_GASTO.has(t.category) && t.amount > 0 && contaIds.has(t.account_id) && !catGasto.has(t.category)).map(t => t.amount)));   // entrada em categoria de gasto já abate o gasto
+  // entrada em categoria de gasto já abate o gasto; entrada de empréstimo não é receita (vai à parte)
+  const entradasMes = tx.filter(t => L.monthKey(t.date) === sel && t.status !== 'previsto' && !L.NAO_GASTO.has(t.category) && t.amount > 0 && contaIds.has(t.account_id) && !catGasto.has(t.category));
+  const emprestimos = L.round2(sum(entradasMes.filter(t => L.EMPRESTIMO_RECEBIDO.test(t.category || '')).map(t => t.amount)));
+  const entradas = L.round2(sum(entradasMes.filter(t => !L.EMPRESTIMO_RECEBIDO.test(t.category || '')).map(t => t.amount)));
   const agendadoMes = atual ? L.round2(-sum(tx.filter(t => L.monthKey(t.date) === sel && t.status === 'previsto' && t.amount < 0 && !L.NAO_GASTO.has(t.category)).map(t => t.amount))) : 0;
   const nomeMes = L.monthLabel(sel).split(' ')[0];
   const alerts = atual ? currentAlerts() : [];
   const nDup = fixosDup().length;
   const prevMes = S.transactions.filter(t => (t.status === 'previsto' || t.date > today) && contaIds.has(t.account_id) && L.monthKey(t.date) <= mk);
-  S.kpi = { nomeMes, sel, atual, totGasto, totAnt, agendadoMes, entradas, saldo, previsto, cats,
+  S.kpi = { nomeMes, sel, atual, totGasto, totAnt, agendadoMes, entradas, emprestimos, saldo, previsto, cats,
     receber: L.round2(sum(prevMes.filter(t => t.amount > 0).map(t => t.amount))), pagar: L.round2(-sum(prevMes.filter(t => t.amount < 0).map(t => t.amount))),
     faturas: L.round2(sum(fatMes.map(i => i.remaining))), nContas: contas.length };
   const info = '<i class="kpi-i" aria-hidden="true">i</i>';
@@ -540,7 +544,7 @@ function viewInicio() {
   <section class="grid2">
     <div class="card kpi" data-action="kpi" data-v="gastos"><small>Gastos em ${nomeMes}${info}</small><b class="neg">${money(totGasto)}</b>${agendadoMes ? `<small>+ ${money(agendadoMes)} agendados</small>` : totAnt ? `<small>${totGasto > totAnt ? '▲' : '▼'} ${money(Math.abs(totGasto - totAnt))} vs mês anterior</small>` : ''}</div>
     <div class="card kpi" data-action="kpi" data-v="entradas"><small>Entradas em ${nomeMes}${info}</small><b class="pos">${money(entradas)}</b><small>nas contas</small></div>
-    <div class="card kpi" data-action="kpi" data-v="resultado"><small>Sobra de ${nomeMes}${info}</small><b class="${entradas - totGasto < 0 ? 'neg' : 'pos'}">${money(L.round2(entradas - totGasto))}</b><small>entradas − gastos</small></div>
+    <div class="card kpi" data-action="kpi" data-v="resultado"><small>Resultado de ${nomeMes}${info}</small><b class="${entradas - totGasto < 0 ? 'neg' : 'pos'}">${money(L.round2(entradas - totGasto))}</b><small>${emprestimos ? `+ empréstimo ${money(emprestimos)} = caixa ${money(L.round2(entradas - totGasto + emprestimos))}` : 'entradas − gastos'}</small></div>
     ${atual ? `<div class="card kpi" data-action="kpi" data-v="previsto"><small>Saldo no fim do mês${info}</small><b class="${previsto < 0 ? 'neg' : 'pos'}">${money(previsto)}</b><small>hoje <span class="${saldo < 0 ? 'neg' : 'pos'}">${money(saldo)}</span></small></div>`
       : `<div class="card kpi" data-action="kpi" data-v="saldo"><small>Saldo em conta hoje${info}</small><b class="${saldo < 0 ? 'neg' : 'pos'}">${money(saldo)}</b></div>`}
   </section>
@@ -823,6 +827,7 @@ function viewFechamento() {
   const tot = arr => L.round2(arr.reduce((a, b) => a + b, 0));
   const somaCol = o => f.meses.map((_, i) => L.round2(Object.values(o).reduce((a, v) => a + v[i], 0)));
   const rec = somaCol(f.receitas), cus = somaCol(f.custos), res = rec.map((v, i) => L.round2(v - cus[i]));
+  const fin = somaCol(f.financeiro), temFin = Object.keys(f.financeiro).length > 0, caixa = res.map((v, i) => L.round2(v + fin[i]));
   const ativo = i => f.comDados[i] && f.meses[i] <= mkHoje;           // mês com lançamentos (e não futuro)
   const n = v => S.ocultar ? '•••' : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const cel = (v, i, cls = '') => `<td class="${cls}">${ativo(i) ? (Math.abs(v) < 0.005 ? '<span class="muted">–</span>' : n(v)) : ''}</td>`;
@@ -837,12 +842,14 @@ function viewFechamento() {
     ...ordem(f.custos).map(([c, arr]) => `<tr class="sub link" data-action="fech-cat" data-v="${esc(c)}"><th>${esc(c)}</th>${arr.map((v, i) => cel(v, i)).join('')}${totCel(arr)}</tr>`),
     `<tr class="res"><th>(=) Resultado</th>${res.map((v, i) => cel(v, i, v < 0 ? 'neg' : 'pos')).join('')}${totCel(res, tot(res.filter((_, i) => ativo(i))) < 0 ? 'neg' : 'pos')}</tr>`,
     `<tr class="pct"><th>% da receita</th>${res.map((v, i) => `<td>${ativo(i) && rec[i] ? Math.round(v / rec[i] * 100) + '%' : ''}</td>`).join('')}<td class="tot">${(() => { const r = tot(rec.filter((_, i) => ativo(i))); return r ? Math.round(tot(res.filter((_, i) => ativo(i))) / r * 100) + '%' : ''; })()}</td></tr>`,
+    ...(temFin ? [...ordem(f.financeiro).map(([c, arr]) => linha(`(+) ${esc(c)} recebido`, arr, 'sub fin')),
+      `<tr class="res caixa"><th>(=) Sobra de caixa</th>${caixa.map((v, i) => cel(v, i, v < 0 ? 'neg' : 'pos')).join('')}${totCel(caixa, tot(caixa.filter((_, i) => ativo(i))) < 0 ? 'neg' : 'pos')}</tr>`] : []),
   ].join('');
   const temDados = f.comDados.some(Boolean);
   return `<div class="monthnav"><button data-action="fech-ano" data-v="-1" aria-label="Ano anterior">‹</button><b>Fechamento ${ano}</b>
     <button data-action="fech-ano" data-v="1" aria-label="Próximo ano" ${ano >= +hoje.slice(0, 4) ? 'disabled' : ''}>›</button></div>
   ${temDados ? `<section class="card fech"><div class="fech-wrap"><table class="fech-tbl"><thead>${cabec}</thead><tbody>${corpo}</tbody></table></div>
-    <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: por categoria; no cartão, pelo mês da fatura. Estornos abatem a categoria. Os números batem com a Início. Toque numa categoria para ver os lançamentos.</p></section>`
+    <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: por categoria; no cartão, pelo mês da fatura. Estornos abatem a categoria. Empréstimo recebido não é receita: fica fora do resultado e entra só na sobra de caixa. Os números batem com a Início. Toque numa categoria para ver os lançamentos.</p></section>`
     : `<section class="card muted">Sem lançamentos em ${ano}.</section>`}`;
 }
 

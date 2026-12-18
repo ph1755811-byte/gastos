@@ -412,30 +412,34 @@ export function gastoVariavelMensal(txs, tipoConta, today, meses = 3) {
  *   categorias de gasto (entrada em categoria de gasto é estorno e abate o custo);
  * - custos por categoria: saídas − estornos da categoria; cartão pelo ciclo da fatura (mesGasto).
  * opts: { ano, mesGasto(t) -> 'YYYY-MM', ehConta(account_id), ehCartao(account_id), catGasto: Set }.
- * Devolve { meses: [12 chaves], receitas: { cat: [12] }, custos: { cat: [12] }, comDados: [12 bool] }.
+ * Entrada de empréstimo vai para `financeiro` (fica fora do resultado, entra só na sobra de caixa).
+ * Devolve { meses: [12 chaves], receitas, custos, financeiro: { cat: [12] }, comDados: [12 bool] }.
  */
+/** Entrada de empréstimo/financiamento na conta: é dinheiro de terceiros, não receita (vai para "movimentação financeira"). */
+export const EMPRESTIMO_RECEBIDO = /empr[eé]stimo|financiamento/i;
+
 export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto }) {
   const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${pad(i + 1)}`);
   const idx = new Map(meses.map((m, i) => [m, i]));
-  const receitas = {}, custos = {}, comDados = meses.map(() => false);
+  const receitas = {}, custos = {}, financeiro = {}, comDados = meses.map(() => false);
   const soma = (o, c, i, v) => { (o[c] ||= Array(12).fill(0))[i] += v; };
   for (const t of txs) {
     if (t.status === 'previsto' || NAO_GASTO.has(t.category)) continue;
     // receita: pela data, só contas correntes
     if (t.amount > 0 && ehConta(t.account_id) && !catGasto.has(t.category)) {
       const i = idx.get(monthKey(t.date)); if (i == null) continue;
-      soma(receitas, t.category || 'Outras entradas', i, t.amount); comDados[i] = true; continue;
+      soma(EMPRESTIMO_RECEBIDO.test(t.category || '') ? financeiro : receitas, t.category || 'Outras entradas', i, t.amount); comDados[i] = true; continue;
     }
     const abate = t.amount > 0 && (catGasto.has(t.category) || (ehCartao(t.account_id) && !!t.category));
     if (t.amount > 0 && !abate) continue;
     const i = idx.get(mesGasto(t)); if (i == null) continue;
     soma(custos, t.category || 'Sem categoria', i, -t.amount); comDados[i] = true;
   }
-  for (const o of [receitas, custos]) for (const c of Object.keys(o)) {
+  for (const o of [receitas, custos, financeiro]) for (const c of Object.keys(o)) {
     o[c] = o[c].map(v => (round2(v) <= 0.004 && o === custos ? 0 : round2(v)));
     if (o[c].every(v => Math.abs(v) < 0.005)) delete o[c];
   }
-  return { meses, receitas, custos, comDados };
+  return { meses, receitas, custos, financeiro, comDados };
 }
 
 /**

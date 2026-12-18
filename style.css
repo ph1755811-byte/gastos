@@ -435,3 +435,4 @@ html, body { overflow-x: clip; }
 .fech-tbl tr.pct td, .fech-tbl tr.pct th { color: var(--muted); font-size: .72rem; }
 .fech-tbl td.tot, .fech-tbl th.tot { font-weight: 700; border-left: 1px solid var(--line-2); }
 .fech-tbl tr.link { cursor: pointer; }
+.fech-tbl tr.fin th { font-style: italic; } .fech-tbl tr.caixa th, .fech-tbl tr.caixa td { border-top: 1px solid var(--line-2); }
