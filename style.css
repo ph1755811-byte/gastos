@@ -528,3 +528,7 @@ html, body { overflow-x: clip; }
 .venc .vl { font-weight: 600; white-space: nowrap; }
 .ver-mais { display: block; width: 100%; margin-top: .5rem; background: transparent; border: 0; color: var(--accent-2); font-weight: 600; font-size: .88rem; }
 .assist-conc { border-color: var(--accent) !important; }
+.venc .chk { flex: none; width: 32px; height: 32px; min-height: 0; padding: 0; border-radius: 50%; border: 1.5px solid var(--accent); background: transparent; color: var(--accent); font-weight: 700; font-size: .95rem; display: grid; place-items: center; }
+.venc .chk:active { background: var(--accent); color: #fff; }
+.venc .chk.off { border: 1.5px dashed var(--line-2); }
+.venc .tx small { display: block; }

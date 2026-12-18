@@ -548,8 +548,13 @@ function viewInicio() {
   const venc = fluxoEventos(2).ev.filter(e => L.diffDays(e.date, today) <= 30).sort((x, y) => x.date.localeCompare(y.date) || x.amount - y.amount);
   const aPagar30 = -sum(venc.filter(e => e.amount < 0).map(e => e.amount));
   const tipoV = e => ({ fixo: 'fixo', agenda: 'agendado', fatura: 'fatura do cartão', emprestimo: 'empréstimo' })[e.tipo] || '';
+  // ✓ dá baixa à mão: agendado/fixo do mês → pago/recebido hoje; fatura → tela de pagamento da fatura
+  const chk = e => e.id && podeMexer(accById(S.transactions.find(t => t.id === e.id)?.account_id))
+    ? `<button class="chk" data-action="confirm" data-id="${e.id}" aria-label="${e.amount < 0 ? 'Marcar como pago' : 'Marcar como recebido'}">✓</button>`
+    : e.tipo === 'fatura' && podeMexer(accById(e.card)) ? `<button class="chk" data-action="pay" data-card="${e.card}" data-v="${e.key}" aria-label="Pagar fatura">✓</button>`
+    : '<span class="chk off" title="Dá baixa sozinho quando o banco trouxer"></span>';
   const liV = e => { const d = e.date < today ? 'atr' : e.date === today ? 'hoje' : '';
-    return `<li><span class="dt ${d}">${d === 'hoje' ? 'hoje' : L.fmtDate(e.date)}</span><span class="tx"><b>${esc(e.description)}</b><small>${tipoV(e)}${d === 'atr' ? ' · vencido' : ''}${S.scope === 'casa' && e.who ? ' · ' + esc(memberName(e.who)) : ''}</small></span><span class="vl ${e.amount < 0 ? 'neg' : 'pos'}">${e.amount > 0 ? '+' : ''}${money(e.amount)}</span></li>`; };
+    return `<li><span class="dt ${d}">${d === 'hoje' ? 'hoje' : L.fmtDate(e.date)}</span><span class="tx"><b>${esc(e.description)}</b><small>${tipoV(e)}${d === 'atr' ? ' · vencido' : ''}${S.scope === 'casa' && e.who ? ' · ' + esc(memberName(e.who)) : ''}</small></span><span class="vl ${e.amount < 0 ? 'neg' : 'pos'}">${e.amount > 0 ? '+' : ''}${money(e.amount)}</span>${chk(e)}</li>`; };
   const resMes = L.round2(entradas - totGasto), pctGasto = entradas ? Math.round(totGasto / entradas * 100) : null;
   return `
   <div class="monthnav"><button data-action="inicio-mes" data-v="-1" aria-label="Mês anterior">‹</button><b>${L.monthLabel(sel)}</b>
