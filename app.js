@@ -838,6 +838,18 @@ function viewFechamento() {
   const ultimo = (arr) => { for (let i = arr.length - 1; i >= 0; i--) if (arr[i] != null) return arr[i]; return null; };
   const primeiro = (arr) => { for (let i = 0; i < arr.length; i++) if (arr[i] != null && f.comDados[i]) return arr[i]; return null; };
   const somaCx = arr => L.round2(arr.reduce((a, v) => a + (v || 0), 0));
+  // transferências: fora do resultado, abertas por nome para revisar (e reclassificar no Extrato)
+  const blocoTransf = () => {
+    const grupos = [['__tin', '(+) Recebidas', f.transf.recebidas], ['__tout', '(−) Enviadas', f.transf.enviadas]].filter(g => Object.keys(g[2]).length);
+    if (!grupos.length) return '';
+    return `<tr class="grp sep"><th>Transferências (fora do resultado)</th>${f.meses.map(() => '<td></td>').join('')}<td class="tot"></td></tr>` + grupos.map(([k, rot, o]) => {
+      const arr = somaCol(o), aberta = !fechadas.has(k), det = ordem(o);
+      return `<tr class="sub link" data-action="fech-toggle" data-v="${k}"><th>${aberta ? '▾ ' : '▸ '}${rot}</th>${arr.map((v, i) => cel(v, i)).join('')}${totCel(arr)}</tr>` +
+        (aberta ? det.map(([nm, a2]) => { const ir = mk => `data-action="fech-ir" data-v="Transferência" data-nome="${esc(nm)}" data-mes="${mk}"`;
+          const um = f.meses.filter((_, i) => ativo(i) && Math.abs(a2[i]) > 0.004).at(-1) || mkHoje;
+          return `<tr class="det link"><th ${ir(um)}>${esc(nm)}</th>${a2.map((v, i) => cel(v, i).replace('<td', `<td ${ir(f.meses[i])}`)).join('')}<td class="tot" ${ir(um)}>${n(tot(a2.filter((_, i) => ativo(i))))}</td></tr>`; }).join('') : '');
+    }).join('');
+  };
   const blocoCaixa = () => `
     <tr class="grp sep"><th>Caixa nas contas</th>${f.meses.map(() => '<td></td>').join('')}<td class="tot"></td></tr>
     <tr class="sub"><th>Saldo no início do mês</th>${cx.ini.map(v => celCx(v)).join('')}<td class="tot">${primeiro(cx.ini) == null ? '' : n(primeiro(cx.ini))}</td></tr>
@@ -864,6 +876,7 @@ function viewFechamento() {
     `<tr class="res"><th>(=) Resultado</th>${res.map((v, i) => cel(v, i, v < 0 ? 'neg' : 'pos')).join('')}${totCel(res, tot(res.filter((_, i) => ativo(i))) < 0 ? 'neg' : 'pos')}</tr>`,
     `<tr class="pct"><th>% da receita</th>${res.map((v, i) => `<td>${ativo(i) && rec[i] ? Math.round(v / rec[i] * 100) + '%' : ''}</td>`).join('')}<td class="tot">${(() => { const r = tot(rec.filter((_, i) => ativo(i))); return r ? Math.round(tot(res.filter((_, i) => ativo(i))) / r * 100) + '%' : ''; })()}</td></tr>`,
     ...(temFin ? [linha("Empréstimos recebidos (fora do resultado)", fin, "det fin info")] : []),
+    blocoTransf(),
     blocoCaixa(),
   ].join('');
   const temDados = f.comDados.some(Boolean);
@@ -872,7 +885,7 @@ function viewFechamento() {
   ${temDados ? `<div class="row end fech-acts"><button class="small ghost" data-action="fech-todas" data-v="${fechadas.size ? 'abrir' : 'fechar'}">${fechadas.size ? 'Abrir todas as despesas' : 'Recolher despesas'}</button><button class="small" data-action="fech-pdf">⬇︎ Exportar PDF</button></div>
   <div class="print-only"><h2>Fechamento ${ano}</h2><p>${esc(S.household?.name || 'Nossa casa')} · ${S.scope === 'casa' ? 'todos da casa' : esc(memberName(me()))} · gerado em ${L.fmtDate(hoje)}/${hoje.slice(0, 4)}</p></div>
   <section class="card fech"><div class="fech-wrap"><table class="fech-tbl"><thead>${cabec}</thead><tbody>${corpo}</tbody></table></div>
-    <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: saídas das contas por categoria, mais a <b>fatura do cartão paga no mês</b> (as compras do cartão não aparecem separadas). Estornos abatem a categoria. Empréstimo recebido não é receita: fica fora do resultado. Caixa nas contas: o que de fato entrou e saiu das contas pelo banco (inclui transferências, faturas pagas e investimentos), do saldo no início ao saldo no fim do mês. Toque numa categoria para abrir ou fechar o detalhe. Regime de caixa: por isso os custos aqui podem diferir da Início, que mostra o cartão pelas compras do mês.</p></section>`
+    <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: saídas das contas por categoria, mais a <b>fatura do cartão paga no mês</b> (as compras do cartão não aparecem separadas). Estornos abatem a categoria. Empréstimo recebido não é receita: fica fora do resultado. Transferências: entre contas e para/de outras pessoas, fora do resultado; toque num nome para ver e reclassificar no Extrato. Caixa nas contas: o que de fato entrou e saiu das contas pelo banco (inclui transferências, faturas pagas e investimentos), do saldo no início ao saldo no fim do mês. Toque numa categoria para abrir ou fechar o detalhe. Regime de caixa: por isso os custos aqui podem diferir da Início, que mostra o cartão pelas compras do mês.</p></section>`
     : `<section class="card muted">Sem lançamentos em ${ano}.</section>`}`;
 }
 

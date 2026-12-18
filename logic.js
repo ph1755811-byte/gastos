@@ -446,6 +446,8 @@ export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto,
   const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${pad(i + 1)}`);
   const idx = new Map(meses.map((m, i) => [m, i]));
   const receitas = {}, custos = {}, financeiro = {}, detalhe = {}, comDados = meses.map(() => false);
+  const transf = { recebidas: {}, enviadas: {} };   // nome -> [12]; fora do resultado, só para conferir
+  const nomeDe = t => (nomeLoja(t.description) || String(t.description || '').trim() || 'sem descrição').replace(/\b\w/g, m => m.toUpperCase());
   const soma = (o, c, i, v) => { (o[c] ||= Array(12).fill(0))[i] += v; };
   for (const t of txs) {
     if (t.status === 'previsto') continue;
@@ -457,6 +459,10 @@ export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto,
         soma(custos, 'Fatura do cartão', i, -t.amount); soma(detalhe['Fatura do cartão'] ||= {}, nomeConta(t.account_id), i, -t.amount); comDados[i] = true;
         continue;
       }
+    }
+    if (t.category === 'Transferência' && ehConta(t.account_id)) {
+      const i = idx.get(monthKey(t.date)); if (i == null) continue;
+      soma(t.amount > 0 ? transf.recebidas : transf.enviadas, nomeDe(t), i, Math.abs(t.amount)); continue;
     }
     if (NAO_GASTO.has(t.category)) continue;
     // receita: pela data, só contas correntes
@@ -470,9 +476,9 @@ export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto,
     const cat = t.category || 'Sem categoria';
     soma(custos, cat, i, -t.amount); comDados[i] = true;
     // conta por conta: estabelecimento/descrição dentro da categoria
-    const nome = (nomeLoja(t.description) || String(t.description || '').trim() || 'sem descrição').replace(/\b\w/g, m => m.toUpperCase());
-    soma(detalhe[cat] ||= {}, nome, i, -t.amount);
+    soma(detalhe[cat] ||= {}, nomeDe(t), i, -t.amount);
   }
+  for (const o of [transf.recebidas, transf.enviadas]) for (const nm of Object.keys(o)) o[nm] = o[nm].map(round2);
   for (const c of Object.keys(detalhe)) for (const nm of Object.keys(detalhe[c])) {
     detalhe[c][nm] = detalhe[c][nm].map(round2);
     if (detalhe[c][nm].every(v => Math.abs(v) < 0.005)) delete detalhe[c][nm];
@@ -481,7 +487,7 @@ export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto,
     o[c] = o[c].map(v => (round2(v) <= 0.004 && o === custos ? 0 : round2(v)));
     if (o[c].every(v => Math.abs(v) < 0.005)) delete o[c];
   }
-  return { meses, receitas, custos, financeiro, detalhe, comDados };
+  return { meses, receitas, custos, financeiro, detalhe, transf, comDados };
 }
 
 /**
