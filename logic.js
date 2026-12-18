@@ -66,6 +66,8 @@ export const monthKey = iso => iso.slice(0, 7);
 // data depois do dia de referência, ou do mesmo dia mas lançado depois.
 export function countsInBalance(a, t) {
   if (t.account_id !== a.id || t.status === 'previsto') return false;
+  // lançado com data futura (ex.: marcado como recebido antes do dia) ainda não está na conta
+  if (t.date > todayISO()) return false;
   if (!a.balance_at) return true;
   const ref = Date.parse(a.balance_at), dia = todayISO(new Date(ref));
   if (t.date !== dia) return t.date > dia;

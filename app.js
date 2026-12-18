@@ -479,7 +479,8 @@ function viewInicio() {
   const today = L.todayISO(), mk = L.monthKey(today);
   const contaIds = new Set(contas.map(a => a.id));
   const saldo = sum(contas.map(balance));
-  const prevRest = sum(S.transactions.filter(t => t.status === 'previsto' && contaIds.has(t.account_id) && L.monthKey(t.date) <= mk).map(t => t.amount));
+  // previstos do mês + o que já foi marcado como pago/recebido mas tem data futura (ainda não está no saldo)
+  const prevRest = sum(S.transactions.filter(t => (t.status === 'previsto' || t.date > today) && contaIds.has(t.account_id) && L.monthKey(t.date) <= mk).map(t => t.amount));
   const allInv = cards.flatMap(c => invoices(c).map(i => ({ ...i, card: c })));
   const fatMes = allInv.filter(i => L.monthKey(i.dueDate) <= mk && i.remaining > 0.01);  // do mês e as que já venceram
   const previsto = L.round2(saldo + prevRest - sum(fatMes.map(i => i.remaining)));
@@ -516,7 +517,7 @@ function viewInicio() {
   const nomeMes = L.monthLabel(sel).split(' ')[0];
   const alerts = atual ? currentAlerts() : [];
   const nDup = fixosDup().length;
-  const prevMes = S.transactions.filter(t => t.status === 'previsto' && contaIds.has(t.account_id) && L.monthKey(t.date) <= mk);
+  const prevMes = S.transactions.filter(t => (t.status === 'previsto' || t.date > today) && contaIds.has(t.account_id) && L.monthKey(t.date) <= mk);
   S.kpi = { nomeMes, sel, atual, totGasto, totAnt, agendadoMes, entradas, saldo, previsto, cats,
     receber: L.round2(sum(prevMes.filter(t => t.amount > 0).map(t => t.amount))), pagar: L.round2(-sum(prevMes.filter(t => t.amount < 0).map(t => t.amount))),
     faturas: L.round2(sum(fatMes.map(i => i.remaining))), nContas: contas.length };
@@ -933,6 +934,10 @@ function viewPagar() {
 function viewFluxo() {
   // "3 meses" = o resto deste mês + os 3 seguintes
   const today = L.todayISO(), { saldo, ev, fim } = fluxoEventos(S.fluxoMeses + 1);
+  // lançamentos já marcados como pagos/recebidos, mas com data futura: entram no dia deles
+  const contaIds = new Set(scopeAccounts().filter(a => a.kind === 'conta').map(a => a.id));
+  for (const t of S.transactions) if (contaIds.has(t.account_id) && t.status !== 'previsto' && t.date > today && t.date <= fim)
+    ev.push({ date: t.date, amount: t.amount, description: t.description, tipo: 'agenda' });
   const est = estimativaDiaADia(fim), comEst = S.fluxoEstim !== false;
   const cf = L.cashFlow(saldo, comEst ? [...ev, ...est.ev] : ev, today);
   return `<div class="chips">${[3, 6, 12].map(n => `<button data-action="fluxo-meses" data-v="${n}" class="${S.fluxoMeses === n ? 'on' : ''}">${n} meses</button>`).join('')}
