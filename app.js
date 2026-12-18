@@ -315,6 +315,7 @@ const isAdmin = () => isDemo || (S.household?.admin_id && S.household.admin_id =
 // receita só conta quando o dinheiro entrou no banco (conta sem Open Finance: o lançado à mão vale)
 // fatura paga saindo da conta corrente: é o gasto do cartão no regime de caixa (vermelho e conta nos gastos)
 const pagouFatura = t => t.amount < 0 && t.category === 'Pagamento de fatura' && accById(t.account_id)?.kind === 'conta' && !L.SALDO_ROLADO.test(t.description || '');
+const doBanco = t => !!t.external_id || accById(t.account_id)?.kind === 'beneficio' && t.status !== 'previsto';
 const receitaDoBanco = t => !!t.external_id || !accById(t.account_id)?.balance_at;
 const podeMexer = a => a && (a.owner_id === me() || isAdmin());
 const projName = id => (S.projects.find(p => p.id === id) || {}).name;
@@ -632,6 +633,9 @@ const contaNoTotal = t => t.status !== 'previsto' && !L.NAO_GASTO.has(t.category
 function extratoFiltrados() {
   const q = normTxt(S.busca || '').trim();
   let tx = scopeTx();
+  // o Extrato mostra só o que veio do banco (benefício não tem banco ligado: vale o que entrou pelo atalho/à mão)
+  S.extManuais = tx.filter(t => !doBanco(t) && (!q ? L.monthKey(t.date) === S.month : true)).length;
+  if (!S.extVerManuais) tx = tx.filter(doBanco);
   if (!q) tx = tx.filter(t => L.monthKey(t.date) === S.month);        // com busca, procura em todos os meses
   const cartaoSel = String(S.owner || '').startsWith('cartao:') ? S.owner.slice(7) : null;
   if (cartaoSel) tx = tx.filter(t => t.account_id === cartaoSel);
@@ -670,7 +674,8 @@ function extratoResultado() {
   return `<div class="grid2"><div class="card kpi filtro-tipo ${S.fTipo === 'entrada' ? 'on' : ''}" data-action="ext-tipo" data-v="entrada"><small>Entradas</small><b class="pos">${money(ent)}</b><small>${dica('entrada')}</small></div><div class="card kpi filtro-tipo ${S.fTipo === 'saida' ? 'on' : ''}" data-action="ext-tipo" data-v="saida"><small>Gastos</small><b class="neg">${money(sai)}</b><small>${dica('saida')}</small></div></div>
     ${S.fTipo ? `<p class="small muted">Mostrando só as <b>${S.fTipo === 'saida' ? 'saídas' : 'entradas'}</b> (${lista.length}) · <a href="#" data-action="ext-tipo" data-v="${S.fTipo}">ver tudo</a></p>` : ''}
     ${S.busca ? `<p class="small muted">${tx.length} resultado(s) procurando em <b>todos os meses</b>${tx.length ? ` · de ${L.fmtDate(tx.at(-1).date)}/${tx.at(-1).date.slice(2, 4)} a ${L.fmtDate(tx[0].date)}/${tx[0].date.slice(2, 4)}` : ''}${S.scope !== 'casa' ? ' · só nas suas contas (toque em "Da casa" para incluir todos)' : ''}</p>` : ''}
-    <div class="card txlist">${blocos || `<p class="muted pad">${S.busca || S.fCat || S.fAcc || S.fTipo ? 'Nada encontrado com esses filtros.' : 'Nenhum lançamento neste mês.'}</p>`}</div>`;
+    <div class="card txlist">${blocos || `<p class="muted pad">${S.busca || S.fCat || S.fAcc || S.fTipo ? 'Nada encontrado com esses filtros.' : 'Nenhum lançamento neste mês.'}</p>`}</div>
+    ${S.extManuais ? `<p class="small muted pad">Só lançamentos que vieram do banco. <a href="#" data-action="ext-manuais">${S.extVerManuais ? 'Esconder' : 'Ver também'} os ${S.extManuais} lançados à mão / previstos</a></p>` : ''}`;
 }
 function viewLancamentos() {
   // contas (todos / cada pessoa) e, ao lado, cada cartão: os lançamentos do cartão ficam só no botão dele
@@ -1974,6 +1979,7 @@ function onClick(e) {
     case 'scope': S.scope = v; render(); break;
     case 'owner': S.owner = v; render(); break;
     case 'limpar-filtros': S.busca = ''; S.fCat = ''; S.fAcc = ''; S.fTipo = ''; render(); break;
+    case 'ext-manuais': e.preventDefault?.(); S.extVerManuais = !S.extVerManuais; render(); break;
     case 'ext-tipo': e.preventDefault?.(); S.fTipo = S.fTipo === v ? '' : v; render(); break;
     case 'month': S.month = L.addMonthKey(S.month, +v); render(); break;
     case 'inv': S.cardInv[el.dataset.card] = v; render(); break;
