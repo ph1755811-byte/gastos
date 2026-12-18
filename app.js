@@ -902,17 +902,26 @@ function viewPagar() {
   if (umMes) ev = ev.filter(e => L.monthKey(e.date) === mk || (mk === atual && e.date < today));
   if (tipo) ev = ev.filter(e => tipo === 'pagar' ? e.amount < 0 : e.amount > 0);
   const fimMes = L.dayInMonth(atual, 31);
+  // o que já foi pago/recebido no período: o que estava previsto (fixos, agendados, obras), faturas, empréstimos e receitas
+  const mesesVis = umMes ? [mk] : Array.from({ length: per === 'dois' ? 2 : 12 }, (_, i) => L.addMonthKey(atual, i));
+  const contaIds = new Set(scopeAccounts().filter(a => a.kind === 'conta').map(a => a.id)), catRec = new Set(catNomes('receita'));
+  let feitos = S.transactions.filter(t => contaIds.has(t.account_id) && t.status !== 'previsto' && mesesVis.includes(L.monthKey(t.date))
+    && (t.recurring_id || t.quote_id || ['fixo', 'agenda', 'orcamento'].includes(t.source)
+      || (t.amount < 0 && (t.category === 'Pagamento de fatura' || /empr[eé]stimo|financiamento/i.test(t.category || '')))
+      || (t.amount > 0 && catRec.has(t.category) && !L.NAO_GASTO.has(t.category))));
+  if (tipo) feitos = feitos.filter(t => tipo === 'pagar' ? t.amount < 0 : t.amount > 0);
+  feitos.sort((a, b) => a.date.localeCompare(b.date));
   const grupos = !umMes || mk === atual
     ? [['Vencidas', e => e.date < today], ['Hoje', e => e.date === today], ['Próximos 7 dias', e => e.date > today && L.diffDays(e.date, today) <= 7],
       ['Até o fim do mês', e => L.diffDays(e.date, today) > 7 && e.date <= fimMes],
       ...(umMes ? [] : [[L.monthLabel(prox), e => L.monthKey(e.date) === prox && L.diffDays(e.date, today) > 7], ...(per === 'tudo' ? [['Depois', e => L.monthKey(e.date) > prox]] : [])])]
-    : [[L.monthLabel(mk), () => true]];
+    : [[mk < atual ? `Não pagos em ${L.monthLabel(mk).split(' ')[0]}` : L.monthLabel(mk), () => true]];
   ev.sort((a, b) => a.date.localeCompare(b.date));
   const in30 = ev;
   const rotulo = per === 'tudo' ? 'previsto' : per === 'dois' ? 'em 2 meses' : mk === atual ? 'neste mês' : 'em ' + L.monthLabel(mk).split(' ')[0];
   const chip = (v, t, on) => `<button data-action="pagar-mes" data-v="${v}" class="${on ? 'on' : ''}">${t}</button>`;
   const filtros = `<div class="chips">${chip('0', 'Este mês', per === atual)}${chip('prox', 'Próximo mês', per === prox)}${chip('dois', 'Próximos 2 meses', per === 'dois')}${chip('tudo', 'Tudo', per === 'tudo')}</div>
-    ${umMes ? `<div class="monthnav"><button data-action="pagar-mes" data-v="-1" aria-label="Mês anterior" ${mk <= atual ? 'disabled' : ''}>‹</button>
+    ${umMes ? `<div class="monthnav"><button data-action="pagar-mes" data-v="-1" aria-label="Mês anterior" ${mk <= L.addMonthKey(atual, -12) ? 'disabled' : ''}>‹</button>
     <b>${L.monthLabel(mk)}</b><button data-action="pagar-mes" data-v="1" aria-label="Próximo mês" ${mk >= L.addMonthKey(atual, 11) ? 'disabled' : ''}>›</button></div>` : ''}
     <div class="chips">${[['', 'Pagar e receber'], ['pagar', 'Só a pagar'], ['receber', 'Só a receber']].map(([k, t]) => `<button data-action="pagar-tipo" data-v="${k}" class="${tipo === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   // cada conta em duas linhas: descrição e valor em cima; detalhes e botões (sempre do mesmo tamanho) embaixo
@@ -923,11 +932,18 @@ function viewPagar() {
     <small class="pg-meta">${{ fixo: 'fixo', agenda: 'agendado', fatura: e.aberta ? 'fatura aberta' : 'fatura fechada', emprestimo: 'empréstimo · banco' }[e.tipo]}${S.scope === 'casa' ? ' · ' + esc(memberName(e.who)) : ''}${e.project_id ? ' · ' + esc(projName(e.project_id)) : ''}</small>
     ${acts ? `<span class="acts pg-acts">${acts}</span>` : ''}</li>`;
   };
-  return `${filtros}<div class="grid2"><div class="card kpi"><small>A pagar ${rotulo}</small><b class="neg">${money(sum(in30.filter(e => e.amount < 0).map(e => e.amount)))}</b></div>
-    <div class="card kpi"><small>A receber ${rotulo}</small><b class="pos">${money(sum(in30.filter(e => e.amount > 0).map(e => e.amount)))}</b></div></div>
+  const origem = t => t.recurring_id || t.source === 'fixo' ? 'fixo' : t.quote_id || t.source === 'orcamento' ? 'obra' : t.source === 'agenda' ? 'agendado'
+    : t.category === 'Pagamento de fatura' ? 'fatura' : t.amount < 0 ? 'empréstimo' : esc(t.category || '');
+  const itemFeito = t => `<li class="pg feito"><span class="pg-tit"><b>${L.fmtDate(t.date)}</b> · ${esc(t.description)}</span><b class="pg-val ${t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</b>
+    <small class="pg-meta">✓ ${t.amount < 0 ? 'pago' : 'recebido'} · ${origem(t)}${S.scope === 'casa' ? ' · ' + esc(memberName(accById(t.account_id)?.owner_id)) : ''}${t.project_id ? ' · ' + esc(projName(t.project_id)) : ''}</small>
+    <span class="acts pg-acts"><button class="small ghost" data-action="edit" data-id="${t.id}">Ver</button></span></li>`;
+  const kpi = (sinal, nome, cls) => { const falta = sum(in30.filter(e => sinal * e.amount > 0).map(e => e.amount)), feito = sum(feitos.filter(t => sinal * t.amount > 0).map(t => t.amount));
+    return `<div class="card kpi"><small>${nome} ${rotulo}</small><b class="${cls}">${money(falta)}</b><small>falta${feito ? ` · já ${sinal < 0 ? 'pago' : 'recebido'} ${money(feito)} · total ${money(L.round2(falta + feito))}` : ''}</small></div>`; };
+  return `${filtros}<div class="grid2">${kpi(-1, 'A pagar', 'neg')}${kpi(1, 'A receber', 'pos')}</div>
   <div class="grid2 btns"><button class="primary" data-action="payable-new" data-v="pagar">+ Conta a pagar</button><button data-action="payable-new" data-v="receber">+ A receber</button></div>
   ${grupos.map(([t, f]) => { const l = ev.filter(f); return l.length ? `<section class="card"><div class="row"><h3 class="${t === 'Vencidas' ? 'neg' : ''}">${t}</h3><b>${money(sum(l.map(e => e.amount)))}</b></div><ul class="list agenda">${l.map(item).join('')}</ul></section>` : ''; }).join('')
-    || `<section class="card muted">Nada ${tipo === 'receber' ? 'a receber' : tipo === 'pagar' ? 'a pagar' : 'a pagar ou receber'} ${per === 'tudo' ? 'previsto' : rotulo}.</section>`}
+    || `<section class="card muted">${feitos.length ? `Nada pendente ${per === 'tudo' ? '' : rotulo} — tudo já foi ${tipo === 'receber' ? 'recebido' : tipo === 'pagar' ? 'pago' : 'pago ou recebido'}.` : `Nada ${tipo === 'receber' ? 'a receber' : tipo === 'pagar' ? 'a pagar' : 'a pagar ou receber'} ${per === 'tudo' ? 'previsto' : rotulo}.`}</section>`}
+  ${feitos.length ? `<section class="card"><div class="row"><h3>${tipo === 'receber' ? 'Já recebidos' : tipo === 'pagar' ? 'Já pagos' : 'Já pagos e recebidos'}</h3><b>${money(sum(feitos.map(t => t.amount)))}</b></div><ul class="list agenda">${feitos.map(itemFeito).join('')}</ul></section>` : ''}
   <p class="small muted pad">Contas de outras pessoas da casa aparecem em "Da casa". Ao pagar, se o pagamento aparecer no extrato importado, ele é conciliado automaticamente.</p>`;
 }
 
@@ -1815,7 +1831,7 @@ function onClick(e) {
       if (v === 'tudo' || v === 'dois') S.pagarMk = v;
       else if (v === '0') S.pagarMk = atual;
       else if (v === 'prox') S.pagarMk = L.addMonthKey(atual, 1);
-      else { const nv = L.addMonthKey(/^\d{4}-\d{2}$/.test(cur) ? cur : atual, +v); if (nv >= atual && nv <= L.addMonthKey(atual, 11)) S.pagarMk = nv; }
+      else { const nv = L.addMonthKey(/^\d{4}-\d{2}$/.test(cur) ? cur : atual, +v); if (nv >= L.addMonthKey(atual, -12) && nv <= L.addMonthKey(atual, 11)) S.pagarMk = nv; }
       render(); break; }
     case 'pagar-tipo': S.pagarTipo = v; render(); break;
     case 'obra': S.view = 'obras'; S.obra = id || null; render(); scrollTo(0, 0); break;

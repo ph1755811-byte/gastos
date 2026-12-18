@@ -416,3 +416,4 @@ html, body { overflow-x: clip; }
 .chips .sep { width: 1px; background: var(--line, rgba(127,127,127,.3)); margin: .15rem .2rem; }
 .monthnav button:disabled { opacity: .35; }
 .tbl tr.est td { font-style: italic; opacity: .75; }
+.pg.feito .pg-tit, .pg.feito .pg-val { opacity: .8; }
