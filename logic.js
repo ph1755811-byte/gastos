@@ -357,6 +357,54 @@ export function virtualRecurring(recs, txs, fromMk, toMk) {
 }
 
 /**
+ * Parcelas futuras dos empréstimos do banco (tabela loans), até `fim`. Pula a parcela que já saiu da conta
+ * (débito realizado de valor parecido até 5 dias da data), para não contar de novo antes do banco atualizar.
+ */
+export function parcelasEmprestimo(loans, fim, pagos = []) {
+  const out = [];
+  for (const l of loans || []) {
+    const v = Math.abs(Number(l.parcela) || 0);
+    if (!v || !l.proxima) continue;
+    const restantes = l.total ? Math.max(0, l.total - (l.pagas || 0)) : null;
+    for (let i = 0; restantes == null || i < restantes; i++) {
+      const d = addMonths(l.proxima, i);
+      if (d > fim || (l.fim && d > l.fim)) break;
+      if (pagos.some(p => Math.abs(-p.amount - v) <= v * 0.05 && Math.abs(diffDays(p.date, d)) <= 5)) continue;
+      const k = (l.pagas || 0) + i + 1;
+      out.push({ date: d, amount: -round2(v), description: `${l.nome || 'Empréstimo'}${l.total ? ` (${k}/${l.total})` : ''}`, tipo: 'emprestimo', who: l.owner_id });
+    }
+  }
+  return out;
+}
+
+/**
+ * Gasto do dia a dia por mês (mediana dos `meses` meses completos anteriores, para um mês fora da curva não
+ * puxar a conta), para estimar o que ainda não está agendado. Fica de fora o que o fluxo já projeta ou que é
+ * pontual: fixos, obras e orçamentos, contas agendadas, compras parceladas, empréstimos e o que não é gasto
+ * (transferência, fatura, investimento).
+ * tipoConta(account_id) -> 'conta' | 'cartao' | outro. Devolve { conta: valor, cartao: { [account_id]: valor } }.
+ */
+export function gastoVariavelMensal(txs, tipoConta, today, meses = 3) {
+  const mk = monthKey(today), de = addMonthKey(mk, -meses);
+  const por = new Map();   // balde ('conta' ou id do cartão) -> { mês -> total }
+  for (const t of txs) {
+    if (t.status === 'previsto' || !(t.amount < 0) || NAO_GASTO.has(t.category) || t.recurring_id || t.quote_id || t.project_id || t.installment) continue;
+    if (t.source === 'agenda' || t.source === 'orcamento' || /empr[eé]stimo|financiamento/i.test(t.category || '') || SALDO_ROLADO.test(t.description || '')) continue;
+    const m = monthKey(t.date);
+    if (m < de || m >= mk) continue;
+    const k = tipoConta(t.account_id), b = k === 'conta' ? 'conta' : k === 'cartao' ? t.account_id : null;
+    if (!b) continue;
+    if (!por.has(b)) por.set(b, {});
+    por.get(b)[m] = (por.get(b)[m] || 0) - t.amount;
+  }
+  const mediana = o => { const v = []; for (let m = de; m < mk; m = addMonthKey(m, 1)) v.push(o[m] || 0); v.sort((a, b) => a - b);
+    const h = v.length >> 1; return round2(v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2); };
+  const out = { conta: por.has('conta') ? mediana(por.get('conta')) : 0, cartao: {} };
+  for (const [b, o] of por) if (b !== 'conta') out.cartao[b] = mediana(o);
+  return out;
+}
+
+/**
  * Fluxo de caixa projetado. eventos: [{date, amount, description, ...}].
  * Vencidos e não pagos entram na data de hoje. No mesmo dia, saídas antes das entradas (visão conservadora).
  */

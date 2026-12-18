@@ -413,3 +413,6 @@ html, body { overflow-x: clip; }
 .chips:has([data-action="conc-filtro"]) { scrollbar-width: none; gap: .35rem; }
 .chips:has([data-action="conc-filtro"])::-webkit-scrollbar { display: none; }
 .chips [data-action="conc-filtro"] { padding: .35rem .7rem; font-size: .82rem; }
+.chips .sep { width: 1px; background: var(--line, rgba(127,127,127,.3)); margin: .15rem .2rem; }
+.monthnav button:disabled { opacity: .35; }
+.tbl tr.est td { font-style: italic; opacity: .75; }
