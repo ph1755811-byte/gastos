@@ -533,3 +533,4 @@ html, body { overflow-x: clip; }
 .venc .chk.off { border: 1.5px dashed var(--line-2); }
 .venc .tx small { display: block; }
 .venc .tx small b { display: inline; font-weight: 600; white-space: normal; }
+.venc li.link { cursor: pointer; }

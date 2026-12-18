@@ -553,6 +553,7 @@ function viewInicio() {
   // ✓ dá baixa à mão: agendado/fixo do mês → pago/recebido hoje; fatura → tela de pagamento da fatura
   const chk = e => e.id && podeMexer(accById(S.transactions.find(t => t.id === e.id)?.account_id))
     ? `<button class="chk" data-action="confirm" data-id="${e.id}" aria-label="${e.amount < 0 ? 'Marcar como pago' : 'Marcar como recebido'}">✓</button>`
+    : !e.id && e.recurring_id && podeMexer(accById(e.account_id)) ? `<button class="chk" data-action="fixo-antecipar" data-id="${e.recurring_id}" data-v="${e.ref_month}" aria-label="Marcar como já pago (antecipado)">✓</button>`
     : e.tipo === 'fatura' && podeMexer(accById(e.card)) ? `<button class="chk" data-action="pay" data-card="${e.card}" data-v="${e.key}" aria-label="Pagar fatura">✓</button>`
     : '<span class="chk off" title="Dá baixa sozinho quando o banco trouxer"></span>';
   const icoV = e => e.tipo === 'fatura' ? iconeConta(accById(e.card), true)
@@ -560,7 +561,9 @@ function viewInicio() {
     : iconeTx({ description: e.description, category: e.category, amount: e.amount }, accById(e.account_id));
   const liV = e => { const d = e.date < today ? 'atr' : e.date === today ? 'hoje' : '';
     const quando = d === 'hoje' ? '<b class="neg">hoje</b>' : d === 'atr' ? `<b class="neg">${L.fmtDate(e.date)} · vencido</b>` : L.fmtDate(e.date);
-    return `<li>${icoV(e)}<span class="tx"><b>${esc(e.description)}</b><small>${quando}${tipoV(e) ? ' · ' + tipoV(e) : ''}${S.scope === 'casa' && e.who ? ' · ' + esc(memberName(e.who)) : ''}</small></span><span class="vl ${e.amount < 0 ? 'neg' : 'pos'}">${e.amount > 0 ? '+' : ''}${money(e.amount)}</span>${chk(e)}</li>`; };
+    const abrir = e.id ? `data-action="edit" data-id="${e.id}"` : e.recurring_id ? `data-action="rec-edit" data-id="${e.recurring_id}"`
+      : e.tipo === 'fatura' ? `data-action="ver-cartao" data-id="${e.card}"` : `data-action="agenda" data-v="pagar"`;
+    return `<li class="link" ${abrir}>${icoV(e)}<span class="tx"><b>${esc(e.description)}</b><small>${quando}${tipoV(e) ? ' · ' + tipoV(e) : ''}${S.scope === 'casa' && e.who ? ' · ' + esc(memberName(e.who)) : ''}</small></span><span class="vl ${e.amount < 0 ? 'neg' : 'pos'}">${e.amount > 0 ? '+' : ''}${money(e.amount)}</span>${chk(e)}</li>`; };
   const resMes = L.round2(entradas - totGasto), pctGasto = entradas ? Math.round(totGasto / entradas * 100) : null;
   return `
   <div class="monthnav"><button data-action="inicio-mes" data-v="-1" aria-label="Mês anterior">‹</button><b>${L.monthLabel(sel)}</b>
@@ -966,6 +969,7 @@ function fluxoEventos(meses) {
   for (const t of [...S.transactions.filter(t => t.status === 'previsto'), ...recV]) {
     if (!contaIds.has(t.account_id) || t.date > fim) continue;
     ev.push({ date: t.date, amount: t.amount, description: t.description, category: t.category, account_id: t.account_id, tipo: t.virtual ? 'fixo' : t.recurring_id ? 'fixo' : 'agenda', id: t.virtual ? null : t.id,
+      recurring_id: t.recurring_id || null, ref_month: t.ref_month || null,
       project_id: t.project_id, who: accById(t.account_id)?.owner_id });
   }
   for (const c of accs.filter(a => a.kind === 'cartao')) {
@@ -1983,6 +1987,12 @@ function onClick(e) {
     case 'cat-edit': categoriaForm((S.categories || []).find(c => c.id === id)); break;
     case 'meta-extrato': S.view = 'lancamentos'; S.fCat = v; S.busca = ''; S.month = L.monthKey(L.todayISO()); render(); break;
     case 'rec-new': recForm(); break;
+    case 'fixo-antecipar': go(async () => {   // fixo de um mês seguinte já pago: lança como pago hoje, ligado ao mês dele
+      const r = S.recurring.find(r => r.id === id); if (!r) return;
+      const [row] = L.recurringToCreate([r], S.transactions, v);
+      if (!row) { toast('Este mês já está lançado'); return; }
+      await db.insert('transactions', { ...row, date: L.todayISO(), status: row.category ? 'conciliado' : 'a_conciliar', source: 'fixo' });
+      toast(`${r.description} de ${L.monthLabel(v).split(' ')[0]} marcado como pago ✓`); await reload(); render(); }); break;
     case 'rec-edit': recForm(S.recurring.find(r => r.id === id)); break;
     case 'pay': payForm(accById(el.dataset.card), v); break;
     case 'import': importForm(); break;
