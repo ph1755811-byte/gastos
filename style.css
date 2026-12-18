@@ -466,6 +466,7 @@ html, body { overflow-x: clip; }
 @media print { body.imprimindo .fech-tbl tr.det th, body.imprimindo .fech-tbl tr.det td { color: #444 !important; } body.imprimindo .fech-tbl tr.sep th, body.imprimindo .fech-tbl tr.sep td { border-top: 4mm solid #fff; } }
 .fech-tbl tr.det.info th { text-transform: none; }
 
-/* 7 abas: pílula do ícone mais estreita e texto um pouco menor */
-.tabs button { font-size: .6rem; min-width: 0; }
-.tabs button > svg { padding: 3px 10px; }
+/* 7 abas: todas com a mesma largura, ícone centrado e texto numa linha só */
+.tabs button { flex: 1 1 0; min-width: 0; font-size: .58rem; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: flex-start; }
+.tabs button > svg { padding: 3px 9px; width: 22px; height: 22px; flex: none; }
+.tabs .badge { transform: translateX(9px); }

@@ -61,6 +61,15 @@ async function boot() {
     await afterLogin();
   } catch (e) { console.error(e); document.body.innerHTML = `<div class="center"><h2>Não foi possível abrir</h2><p>${esc(e.message)}</p><button onclick="location.reload()">Tentar de novo</button></div>`; }
 }
+// dinheiro que saiu de uma conta da casa e entrou em outra (ex.: Pedro → Lari para pagar o cartão) é transferência
+async function marcarTransferenciasInternas() {
+  const contas = new Set(S.accounts.filter(a => a.kind === 'conta').map(a => a.id));
+  const pares = L.transferenciasInternas(S.transactions, id => contas.has(id));
+  const mudar = pares.flatMap(p => [p.sai, p.entra]).filter(t => t.category !== 'Transferência' && podeMexer(accById(t.account_id)));
+  for (const t of mudar) await db.update('transactions', t.id, { category: 'Transferência', status: 'conciliado' });
+  if (mudar.length) await reload();
+  return mudar.length;
+}
 // empréstimo lançado à mão que o Open Finance já trouxe: tira as parcelas previstas (fica só o do banco)
 async function trocarParceladosManuais() {
   const ids = L.parceladosTrocadosPorEmprestimo(S.transactions, S.loans, id => accById(id)?.owner_id);
@@ -97,12 +106,13 @@ async function afterLogin() {
   Object.assign(S, p);
   await reload();
   await safe(trocarParceladosManuais);
+  await safe(marcarTransferenciasInternas);
   await safe(autoConciliar);
   await garantirCategorias();
   await ensureRecurring();
   renderShell(); render();
   if (S.mostrarConvite) { S.mostrarConvite = false; conviteModal(); }
-  db.subscribe(debounce(async () => { await reload(); await safe(trocarParceladosManuais); await safe(autoConciliar); if (L.monthKey(L.todayISO()) !== S.mesFixos) await ensureRecurring(); else await juntarFixosPrevistos(); renderSeguro(); }, 400));
+  db.subscribe(debounce(async () => { await reload(); await safe(trocarParceladosManuais); await safe(marcarTransferenciasInternas); await safe(autoConciliar); if (L.monthKey(L.todayISO()) !== S.mesFixos) await ensureRecurring(); else await juntarFixosPrevistos(); renderSeguro(); }, 400));
 }
 async function reload() { Object.assign(S, await db.loadAll()); }
 // atualização ao vivo: espera a pessoa terminar de digitar na tela antes de redesenhar
@@ -251,7 +261,7 @@ const ICON = {
   conciliar: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16.5 9.5"/>',
   agenda: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   orcamentos: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
-  fechamento: '<path d="M4 20h16"/><path d="M7 16v-5M12 16V7M17 16v-8"/>',
+  fechamento: '<rect x="3.5" y="4" width="17" height="16.5" rx="2"/><path d="M8.5 16.5v-4M12 16.5v-7M15.5 16.5v-5.5"/>',
   mais: '<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>',
 };
 const OLHO = ['<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -821,7 +831,9 @@ function viewFechamento() {
   const hoje = L.todayISO(), mkHoje = L.monthKey(hoje), ano = S.fechAno || +hoje.slice(0, 4);
   const contaIds = new Set(scopeAccounts().filter(a => a.kind === 'conta').map(a => a.id));
   const catGasto = new Set(catNomes('gasto'));
-  const f = L.fechamentoAno(scopeTx(), { ano, catGasto, cartaoPorFatura: true,
+  const contasCasa = new Set(S.accounts.filter(a => a.kind === 'conta').map(a => a.id));
+  const idsInternos = new Set(L.transferenciasInternas(S.transactions, id => contasCasa.has(id)).flatMap(p => [p.sai.id, p.entra.id]));
+  const f = L.fechamentoAno(scopeTx(), { ano, catGasto, cartaoPorFatura: true, ehInterna: t => idsInternos.has(t.id),
     nomeConta: id => `Paga pela conta de ${memberName(accById(id)?.owner_id)}`,
     ehConta: id => contaIds.has(id), ehCartao: id => accById(id)?.kind === 'cartao',
     mesGasto: t => { const a = accById(t.account_id); return a?.kind === 'cartao' ? L.competenciaCartao(t.date, a.closing_day || 1, a.due_day || 8) : L.monthKey(t.date); } });
@@ -840,7 +852,7 @@ function viewFechamento() {
   const somaCx = arr => L.round2(arr.reduce((a, v) => a + (v || 0), 0));
   // transferências: fora do resultado, abertas por nome para revisar (e reclassificar no Extrato)
   const blocoTransf = () => {
-    const grupos = [['__tin', '(+) Recebidas', f.transf.recebidas], ['__tout', '(−) Enviadas', f.transf.enviadas]].filter(g => Object.keys(g[2]).length);
+    const grupos = [['__tint', '⇄ Entre as contas da casa', f.transf.internas], ['__tin', '(+) Recebidas de outras pessoas', f.transf.recebidas], ['__tout', '(−) Enviadas para outras pessoas', f.transf.enviadas]].filter(g => Object.keys(g[2]).length);
     if (!grupos.length) return '';
     return `<tr class="grp sep"><th>Transferências (fora do resultado)</th>${f.meses.map(() => '<td></td>').join('')}<td class="tot"></td></tr>` + grupos.map(([k, rot, o]) => {
       const arr = somaCol(o), aberta = !fechadas.has(k), det = ordem(o);
@@ -885,7 +897,7 @@ function viewFechamento() {
   ${temDados ? `<div class="row end fech-acts"><button class="small ghost" data-action="fech-todas" data-v="${fechadas.size ? 'abrir' : 'fechar'}">${fechadas.size ? 'Abrir todas as despesas' : 'Recolher despesas'}</button><button class="small" data-action="fech-pdf">⬇︎ Exportar PDF</button></div>
   <div class="print-only"><h2>Fechamento ${ano}</h2><p>${esc(S.household?.name || 'Nossa casa')} · ${S.scope === 'casa' ? 'todos da casa' : esc(memberName(me()))} · gerado em ${L.fmtDate(hoje)}/${hoje.slice(0, 4)}</p></div>
   <section class="card fech"><div class="fech-wrap"><table class="fech-tbl"><thead>${cabec}</thead><tbody>${corpo}</tbody></table></div>
-    <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: saídas das contas por categoria, mais a <b>fatura do cartão paga no mês</b> (as compras do cartão não aparecem separadas). Estornos abatem a categoria. Empréstimo recebido não é receita: fica fora do resultado. Transferências: entre contas e para/de outras pessoas, fora do resultado; toque num nome para ver e reclassificar no Extrato. Caixa nas contas: o que de fato entrou e saiu das contas pelo banco (inclui transferências, faturas pagas e investimentos), do saldo no início ao saldo no fim do mês. Toque numa categoria para abrir ou fechar o detalhe. Regime de caixa: por isso os custos aqui podem diferir da Início, que mostra o cartão pelas compras do mês.</p></section>`
+    <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: saídas das contas por categoria, mais a <b>fatura do cartão paga no mês</b> (as compras do cartão não aparecem separadas). Estornos abatem a categoria. Empréstimo recebido não é receita: fica fora do resultado. Transferências ficam fora do resultado: "entre as contas da casa" é o que saiu de uma conta e entrou na outra (ex.: para pagar o cartão, que já conta na fatura); "outras pessoas" é para revisar — toque num nome para ver e reclassificar no Extrato. Caixa nas contas: o que de fato entrou e saiu das contas pelo banco (inclui transferências, faturas pagas e investimentos), do saldo no início ao saldo no fim do mês. Toque numa categoria para abrir ou fechar o detalhe. Regime de caixa: por isso os custos aqui podem diferir da Início, que mostra o cartão pelas compras do mês.</p></section>`
     : `<section class="card muted">Sem lançamentos em ${ano}.</section>`}`;
 }
 

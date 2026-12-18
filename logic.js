@@ -439,14 +439,33 @@ export function caixaMensal(movs, saldoHoje, meses, hoje = todayISO()) {
   return out;
 }
 
+/**
+ * Transferências entre as contas da casa (ex.: Pedro manda para a Lari pagar o cartão): o mesmo valor sai de uma
+ * conta corrente da casa e entra em outra até 3 dias depois. Não é receita nem despesa. Devolve os pares
+ * [{ sai, entra }] (lançamentos). Fica de fora o que está ligado a fixo, obra ou conta agendada.
+ */
+export function transferenciasInternas(txs, ehContaDaCasa) {
+  const livre = t => t.status !== 'previsto' && ehContaDaCasa(t.account_id) && !t.recurring_id && !t.quote_id
+    && !['fixo', 'agenda', 'orcamento'].includes(t.source) && t.category !== 'Pagamento de fatura' && t.category !== 'Investimentos';
+  const saidas = txs.filter(t => livre(t) && t.amount < 0).sort((a, b) => a.date.localeCompare(b.date));
+  const entradas = txs.filter(t => livre(t) && t.amount > 0);
+  const usadas = new Set(), pares = [];
+  for (const s of saidas) {
+    const e = entradas.filter(e => !usadas.has(e.id) && e.account_id !== s.account_id && Math.abs(e.amount + s.amount) < 0.01 && Math.abs(diffDays(e.date, s.date)) <= 3)
+      .sort((a, b) => Math.abs(diffDays(a.date, s.date)) - Math.abs(diffDays(b.date, s.date)))[0];
+    if (e) { usadas.add(e.id); pares.push({ sai: s, entra: e }); }
+  }
+  return pares;
+}
+
 /** Entrada de empréstimo/financiamento na conta: é dinheiro de terceiros, não receita (vai para "movimentação financeira"). */
 export const EMPRESTIMO_RECEBIDO = /empr[eé]stimo|financiamento/i;
 
-export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto, cartaoPorFatura = false, nomeConta = () => 'Conta' }) {
+export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto, cartaoPorFatura = false, nomeConta = () => 'Conta', ehInterna = () => false }) {
   const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${pad(i + 1)}`);
   const idx = new Map(meses.map((m, i) => [m, i]));
   const receitas = {}, custos = {}, financeiro = {}, detalhe = {}, comDados = meses.map(() => false);
-  const transf = { recebidas: {}, enviadas: {} };   // nome -> [12]; fora do resultado, só para conferir
+  const transf = { recebidas: {}, enviadas: {}, internas: {} };   // nome -> [12]; fora do resultado, só para conferir
   const nomeDe = t => (nomeLoja(t.description) || String(t.description || '').trim() || 'sem descrição').replace(/\b\w/g, m => m.toUpperCase());
   const soma = (o, c, i, v) => { (o[c] ||= Array(12).fill(0))[i] += v; };
   for (const t of txs) {
@@ -462,6 +481,7 @@ export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto,
     }
     if (t.category === 'Transferência' && ehConta(t.account_id)) {
       const i = idx.get(monthKey(t.date)); if (i == null) continue;
+      if (ehInterna(t)) { if (t.amount < 0) soma(transf.internas, `${nomeConta(t.account_id).replace(/^Paga pela conta de /, '')} → ${nomeDe(t)}`, i, -t.amount); continue; }
       soma(t.amount > 0 ? transf.recebidas : transf.enviadas, nomeDe(t), i, Math.abs(t.amount)); continue;
     }
     if (NAO_GASTO.has(t.category)) continue;
@@ -478,7 +498,7 @@ export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto,
     // conta por conta: estabelecimento/descrição dentro da categoria
     soma(detalhe[cat] ||= {}, nomeDe(t), i, -t.amount);
   }
-  for (const o of [transf.recebidas, transf.enviadas]) for (const nm of Object.keys(o)) o[nm] = o[nm].map(round2);
+  for (const o of [transf.recebidas, transf.enviadas, transf.internas]) for (const nm of Object.keys(o)) o[nm] = o[nm].map(round2);
   for (const c of Object.keys(detalhe)) for (const nm of Object.keys(detalhe[c])) {
     detalhe[c][nm] = detalhe[c][nm].map(round2);
     if (detalhe[c][nm].every(v => Math.abs(v) < 0.005)) delete detalhe[c][nm];
