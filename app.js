@@ -891,25 +891,29 @@ function viewAgenda() {
 }
 
 function viewPagar() {
-  const today = L.todayISO(), atual = L.monthKey(today), mk = S.pagarMk || atual, tudo = mk === 'tudo';
+  const today = L.todayISO(), atual = L.monthKey(today), prox = L.addMonthKey(atual, 1);
+  // período: um mês (YYYY-MM), 'dois' (este mês e o próximo) ou 'tudo' (tudo o que está previsto, até 12 meses)
+  const per = S.pagarMk || atual, umMes = per !== 'dois' && per !== 'tudo', mk = umMes ? per : atual;
   const tipo = S.pagarTipo || '';
-  let n = 1; if (tudo) n = 3; else for (let k = atual; k < mk; k = L.addMonthKey(k, 1)) n++;
+  let n = per === 'tudo' ? 12 : per === 'dois' ? 2 : 1; if (umMes) for (let k = atual; k < mk; k = L.addMonthKey(k, 1)) n++;
   let { ev } = fluxoEventos(n);
-  // mês escolhido: só as contas dele (no mês atual, as vencidas também)
-  if (!tudo) ev = ev.filter(e => L.monthKey(e.date) === mk || (mk === atual && e.date < today));
+  // um mês: só as contas dele (no mês atual, as vencidas também)
+  if (umMes) ev = ev.filter(e => L.monthKey(e.date) === mk || (mk === atual && e.date < today));
   if (tipo) ev = ev.filter(e => tipo === 'pagar' ? e.amount < 0 : e.amount > 0);
-  const fimMes = L.dayInMonth(mk === 'tudo' ? atual : mk, 31);
-  const grupos = tudo || mk === atual
+  const fimMes = L.dayInMonth(atual, 31);
+  const grupos = !umMes || mk === atual
     ? [['Vencidas', e => e.date < today], ['Hoje', e => e.date === today], ['Próximos 7 dias', e => e.date > today && L.diffDays(e.date, today) <= 7],
-      [tudo ? 'Próximos 30 dias' : 'Até o fim do mês', e => L.diffDays(e.date, today) > 7 && (tudo ? L.diffDays(e.date, today) <= 30 : e.date <= fimMes)], ...(tudo ? [['Depois', e => L.diffDays(e.date, today) > 30]] : [])]
+      ['Até o fim do mês', e => L.diffDays(e.date, today) > 7 && e.date <= fimMes],
+      ...(umMes ? [] : [[L.monthLabel(prox), e => L.monthKey(e.date) === prox && L.diffDays(e.date, today) > 7], ...(per === 'tudo' ? [['Depois', e => L.monthKey(e.date) > prox]] : [])])]
     : [[L.monthLabel(mk), () => true]];
   ev.sort((a, b) => a.date.localeCompare(b.date));
-  const in30 = tudo ? ev.filter(e => L.diffDays(e.date, today) <= 30) : ev;
-  const rotulo = tudo ? 'em 30 dias' : mk === atual ? 'neste mês' : 'em ' + L.monthLabel(mk).split(' ')[0];
-  const filtros = `<div class="monthnav"><button data-action="pagar-mes" data-v="-1" aria-label="Mês anterior" ${tudo || mk <= atual ? 'disabled' : ''}>‹</button>
-    <b>${tudo ? 'Próximos 3 meses' : L.monthLabel(mk)}</b><button data-action="pagar-mes" data-v="1" aria-label="Próximo mês" ${!tudo && mk >= L.addMonthKey(atual, 11) ? 'disabled' : ''}>›</button></div>
-    <div class="chips"><button data-action="pagar-mes" data-v="0" class="${mk === atual ? 'on' : ''}">Este mês</button><button data-action="pagar-mes" data-v="tudo" class="${tudo ? 'on' : ''}">Próximos 3 meses</button>
-    <span class="sep"></span>${[['', 'Tudo'], ['pagar', 'A pagar'], ['receber', 'A receber']].map(([k, t]) => `<button data-action="pagar-tipo" data-v="${k}" class="${tipo === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const in30 = ev;
+  const rotulo = per === 'tudo' ? 'previsto' : per === 'dois' ? 'em 2 meses' : mk === atual ? 'neste mês' : 'em ' + L.monthLabel(mk).split(' ')[0];
+  const chip = (v, t, on) => `<button data-action="pagar-mes" data-v="${v}" class="${on ? 'on' : ''}">${t}</button>`;
+  const filtros = `<div class="chips">${chip('0', 'Este mês', per === atual)}${chip('prox', 'Próximo mês', per === prox)}${chip('dois', 'Próximos 2 meses', per === 'dois')}${chip('tudo', 'Tudo', per === 'tudo')}</div>
+    ${umMes ? `<div class="monthnav"><button data-action="pagar-mes" data-v="-1" aria-label="Mês anterior" ${mk <= atual ? 'disabled' : ''}>‹</button>
+    <b>${L.monthLabel(mk)}</b><button data-action="pagar-mes" data-v="1" aria-label="Próximo mês" ${mk >= L.addMonthKey(atual, 11) ? 'disabled' : ''}>›</button></div>` : ''}
+    <div class="chips">${[['', 'Pagar e receber'], ['pagar', 'Só a pagar'], ['receber', 'Só a receber']].map(([k, t]) => `<button data-action="pagar-tipo" data-v="${k}" class="${tipo === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   // cada conta em duas linhas: descrição e valor em cima; detalhes e botões (sempre do mesmo tamanho) embaixo
   const item = e => {
     const acts = e.id ? `<button class="small ghost" data-action="edit" data-id="${e.id}">Editar</button><button class="small primary" data-action="confirm" data-id="${e.id}">${e.amount < 0 ? 'Pagar' : 'Recebido'}</button>`
@@ -922,7 +926,7 @@ function viewPagar() {
     <div class="card kpi"><small>A receber ${rotulo}</small><b class="pos">${money(sum(in30.filter(e => e.amount > 0).map(e => e.amount)))}</b></div></div>
   <div class="grid2 btns"><button class="primary" data-action="payable-new" data-v="pagar">+ Conta a pagar</button><button data-action="payable-new" data-v="receber">+ A receber</button></div>
   ${grupos.map(([t, f]) => { const l = ev.filter(f); return l.length ? `<section class="card"><div class="row"><h3 class="${t === 'Vencidas' ? 'neg' : ''}">${t}</h3><b>${money(sum(l.map(e => e.amount)))}</b></div><ul class="list agenda">${l.map(item).join('')}</ul></section>` : ''; }).join('')
-    || `<section class="card muted">Nada ${tipo === 'receber' ? 'a receber' : tipo === 'pagar' ? 'a pagar' : 'a pagar ou receber'} ${tudo ? 'nos próximos 3 meses' : rotulo}.</section>`}
+    || `<section class="card muted">Nada ${tipo === 'receber' ? 'a receber' : tipo === 'pagar' ? 'a pagar' : 'a pagar ou receber'} ${per === 'tudo' ? 'previsto' : rotulo}.</section>`}
   <p class="small muted pad">Contas de outras pessoas da casa aparecem em "Da casa". Ao pagar, se o pagamento aparecer no extrato importado, ele é conciliado automaticamente.</p>`;
 }
 
@@ -1803,8 +1807,11 @@ function onClick(e) {
     case 'fluxo-meses': S.fluxoMeses = +v; render(); break;
     case 'fluxo-estim': S.fluxoEstim = S.fluxoEstim === false; render(); break;
     case 'pagar-mes': { const atual = L.monthKey(L.todayISO()), cur = S.pagarMk || atual;
-      S.pagarMk = v === 'tudo' ? 'tudo' : v === '0' ? atual : L.addMonthKey(cur === 'tudo' ? atual : cur, +v);
-      if (S.pagarMk !== 'tudo' && (S.pagarMk < atual || S.pagarMk > L.addMonthKey(atual, 11))) S.pagarMk = cur; render(); break; }
+      if (v === 'tudo' || v === 'dois') S.pagarMk = v;
+      else if (v === '0') S.pagarMk = atual;
+      else if (v === 'prox') S.pagarMk = L.addMonthKey(atual, 1);
+      else { const nv = L.addMonthKey(/^\d{4}-\d{2}$/.test(cur) ? cur : atual, +v); if (nv >= atual && nv <= L.addMonthKey(atual, 11)) S.pagarMk = nv; }
+      render(); break; }
     case 'pagar-tipo': S.pagarTipo = v; render(); break;
     case 'obra': S.view = 'obras'; S.obra = id || null; render(); scrollTo(0, 0); break;
     case 'project-new': projectForm(); break;
