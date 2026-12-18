@@ -162,11 +162,11 @@ const LOJAS = [
   [/\bshell\b|ra[ií]zen/i, 'shell.com.br', '#fbce07'], [/ipiranga/i, 'ipiranga.com.br', '#004e9e'], [/petrobras|posto br\b|\bvibra\b/i, 'petrobras.com.br', '#008542'],
   [/\bale\b combust|postos? ale/i, 'ale.com.br', '#0054a6'],
   [/sem ?parar/i, 'semparar.com.br', '#e30613'], [/veloe/i, 'veloe.com.br', '#3c1053'], [/conect ?car/i, 'conectcar.com', '#ff6b00'],
-  [/\bclaro\b|\bnet servi/i, 'claro.com.br', '#e3262e'], [/\bvivo\b|telef[oô]nica/i, 'vivo.com', '#660099'], [/\btim\b/i, 'tim.it', '#004691'],
+  [/\bclaro\b|\bnet servi/i, 'claro.com.br', '#e3262e'], [/\bvivo\b|telef[oô]nica/i, 'vivo.com.br', '#660099', 16], [/\btim\b/i, 'tim.it', '#004691'],
   [/\boi\b fibra|\boi s\.?a/i, 'oi.com.br', '#f9b800'], [/\bsky\b/i, 'sky.com.br', '#e30613'],
   [/airbnb/i, 'airbnb.com.br', '#ff5a5f'], [/booking/i, 'booking.com', '#003580'], [/decolar/i, 'decolar.com', '#5c1fa4'],
   [/latam/i, 'latamairlines.com', '#e3002b'], [/\bgol\b linhas|voegol/i, 'voegol.com.br', '#ff7020'], [/\bazul\b linhas|voeazul/i, 'voeazul.com.br', '#003da5'],
-  [/cemig/i, 'cemig.com.br', '#00843d'], [/\benel\b/i, 'enel.com', '#0555fa'], [/\blight\b s\.?a|light servi/i, 'light.com.br', '#f9a11b'],
+  [/cemig/i, 'cemig.com.br', '#00843d'], [/\benel\b|eletropaulo/i, 'enel.com', '#0555fa'], [/\blight\b s\.?a|light servi/i, 'light.com.br', '#f9a11b'],
   [/cpfl/i, 'cpfl.com.br', '#00a3e0'], [/copel/i, 'copel.com', '#0067b1'], [/neoenergia|coelba|celpe|cosern/i, 'neoenergia.com', '#00a443'],
   [/equatorial/i, 'equatorialenergia.com.br', '#00346b'], [/energisa/i, 'energisa.com.br', '#00843d'], [/sabesp/i, 'sabesp.com.br', '#0073bc'],
   [/copasa/i, 'copasa.com.br', '#0072bc'], [/cedae|[aá]guas do rio/i, 'aguasdorio.com.br', '#0072bc'], [/comg[aá]s/i, 'comgas.com.br', '#004b8d'],
@@ -210,7 +210,7 @@ const BANCOS = [
   [/alelo/i, /\balelo\b/i, 'meualelo.com.br', '#0b6e3a', 'alelo'],
 ];
 
-const acha = (lista, txt) => { if (!txt) return null; const m = lista.find(([re]) => re.test(txt)); return m ? { dominio: m[1], cor: m[2] } : null; };
+const acha = (lista, txt) => { if (!txt) return null; const m = lista.find(([re]) => re.test(txt)); return m ? { dominio: m[1], cor: m[2], min: m[3] } : null; };
 export const marcaLoja = txt => acha(LOJAS, txt);
 const banco = m => m ? { dominio: m[2], cor: m[3], sigla: m[4] } : null;
 export const marcaBanco = txt => txt ? banco(BANCOS.find(b => b[0].test(txt))) : null;
@@ -224,7 +224,7 @@ const fontes = d => [`https://www.google.com/s2/favicons?domain=${d}&sz=128`, `h
 const LOGO_MIN = 40;
 if (typeof globalThis !== 'undefined') {
   globalThis.logoOk = img => {
-    if (img.naturalWidth >= LOGO_MIN) return img.parentNode.classList.add('ok');
+    if (img.naturalWidth >= (+img.dataset.min || LOGO_MIN)) return img.parentNode.classList.add('ok');
     globalThis.logoErro(img);
   };
   globalThis.logoErro = img => {
@@ -245,7 +245,7 @@ function bolha(chave, grupo, marca, extra = '') {
   const [src, ...alt] = fontes(encodeURIComponent(marca.dominio));
   const sig = marca.sigla ? ` data-sigla="${esc(marca.sigla)}" data-s="${esc(marca.sigla)}"` : '';
   const sigStyle = marca.sigla ? `;--m:${marca.cor};--mt:${claro(marca.cor) ? '#111' : '#fff'}` : '';
-  return `<span class="ico${extra}" style="--c:${cor}${sigStyle}"${sig}>${desenho(chave)}<img src="${src}" data-alt="${alt.join('|')}" alt="" loading="lazy" referrerpolicy="no-referrer" onload="logoOk(this)" onerror="logoErro(this)"></span>`;
+  return `<span class="ico${extra}" style="--c:${cor}${sigStyle}"${sig}>${desenho(chave)}<img src="${src}" data-alt="${alt.join('|')}"${marca.min ? ` data-min="${marca.min}"` : ''} alt="" loading="lazy" referrerpolicy="no-referrer" onload="logoOk(this)" onerror="logoErro(this)"></span>`;
 }
 
 const MOVIMENTO = new Set(['Transferência', 'Pagamento de fatura']);

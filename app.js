@@ -555,8 +555,12 @@ function viewInicio() {
     ? `<button class="chk" data-action="confirm" data-id="${e.id}" aria-label="${e.amount < 0 ? 'Marcar como pago' : 'Marcar como recebido'}">✓</button>`
     : e.tipo === 'fatura' && podeMexer(accById(e.card)) ? `<button class="chk" data-action="pay" data-card="${e.card}" data-v="${e.key}" aria-label="Pagar fatura">✓</button>`
     : '<span class="chk off" title="Dá baixa sozinho quando o banco trouxer"></span>';
+  const icoV = e => e.tipo === 'fatura' ? iconeConta(accById(e.card), true)
+    : e.tipo === 'emprestimo' ? iconeCategoria('Empréstimos e financiamentos', true)
+    : iconeTx({ description: e.description, category: e.category, amount: e.amount }, accById(e.account_id));
   const liV = e => { const d = e.date < today ? 'atr' : e.date === today ? 'hoje' : '';
-    return `<li><span class="dt ${d}">${d === 'hoje' ? 'hoje' : L.fmtDate(e.date)}</span><span class="tx"><b>${esc(e.description)}</b><small>${tipoV(e)}${d === 'atr' ? ' · vencido' : ''}${S.scope === 'casa' && e.who ? ' · ' + esc(memberName(e.who)) : ''}</small></span><span class="vl ${e.amount < 0 ? 'neg' : 'pos'}">${e.amount > 0 ? '+' : ''}${money(e.amount)}</span>${chk(e)}</li>`; };
+    const quando = d === 'hoje' ? '<b class="neg">hoje</b>' : d === 'atr' ? `<b class="neg">${L.fmtDate(e.date)} · vencido</b>` : L.fmtDate(e.date);
+    return `<li>${icoV(e)}<span class="tx"><b>${esc(e.description)}</b><small>${quando}${tipoV(e) ? ' · ' + tipoV(e) : ''}${S.scope === 'casa' && e.who ? ' · ' + esc(memberName(e.who)) : ''}</small></span><span class="vl ${e.amount < 0 ? 'neg' : 'pos'}">${e.amount > 0 ? '+' : ''}${money(e.amount)}</span>${chk(e)}</li>`; };
   const resMes = L.round2(entradas - totGasto), pctGasto = entradas ? Math.round(totGasto / entradas * 100) : null;
   return `
   <div class="monthnav"><button data-action="inicio-mes" data-v="-1" aria-label="Mês anterior">‹</button><b>${L.monthLabel(sel)}</b>
@@ -961,7 +965,7 @@ function fluxoEventos(meses) {
   const ev = [];
   for (const t of [...S.transactions.filter(t => t.status === 'previsto'), ...recV]) {
     if (!contaIds.has(t.account_id) || t.date > fim) continue;
-    ev.push({ date: t.date, amount: t.amount, description: t.description, tipo: t.virtual ? 'fixo' : t.recurring_id ? 'fixo' : 'agenda', id: t.virtual ? null : t.id,
+    ev.push({ date: t.date, amount: t.amount, description: t.description, category: t.category, account_id: t.account_id, tipo: t.virtual ? 'fixo' : t.recurring_id ? 'fixo' : 'agenda', id: t.virtual ? null : t.id,
       project_id: t.project_id, who: accById(t.account_id)?.owner_id });
   }
   for (const c of accs.filter(a => a.kind === 'cartao')) {
