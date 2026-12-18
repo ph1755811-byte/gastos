@@ -359,7 +359,7 @@ function txRow(t, extra = '') {
     <div class="tx-main"><strong>${esc(t.description || '(sem descrição)')}</strong>
       <small>${L.fmtDate(t.date)} · ${esc(t.category || 'sem categoria')} · ${esc(a.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(a.owner_id)) : ''}</small>
       <div>${badges}</div></div>
-    <div class="amt ${t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</div>${extra}</li>`;
+    <div class="amt ${L.NAO_GASTO.has(t.category) ? 'mov' : t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</div>${extra}</li>`;
 }
 
 // ================================================================ telas
@@ -622,9 +622,14 @@ function extratoFiltrados() {
 }
 function extratoResultado() {
   const tx = extratoFiltrados();
-  const ent = sum(tx.filter(t => t.amount > 0 && contaNoTotal(t)).map(t => t.amount));
-  const sai = sum(tx.filter(t => t.amount < 0 && contaNoTotal(t)).map(t => t.amount));
-  const lista = S.fTipo === 'saida' ? tx.filter(t => t.amount < 0) : S.fTipo === 'entrada' ? tx.filter(t => t.amount > 0) : tx;
+  // mesma regra da Início: entrada = receita que entrou no banco (conta corrente); estorno abate o gasto;
+  // pagamento de fatura, transferência e investimento não são entrada nem gasto
+  const catGasto = new Set(catNomes('gasto'));
+  const ehEntrada = t => t.amount > 0 && contaNoTotal(t) && accById(t.account_id)?.kind === 'conta' && !catGasto.has(t.category) && receitaDoBanco(t) && !L.EMPRESTIMO_RECEBIDO.test(t.category || '');
+  const ehGasto = t => contaNoTotal(t) && (t.amount < 0 || (!ehEntrada(t) && (catGasto.has(t.category) || accById(t.account_id)?.kind === 'cartao')));
+  const ent = sum(tx.filter(ehEntrada).map(t => t.amount));
+  const sai = sum(tx.filter(ehGasto).map(t => t.amount));
+  const lista = S.fTipo === 'saida' ? tx.filter(ehGasto) : S.fTipo === 'entrada' ? tx.filter(ehEntrada) : tx;
   const dias = new Map();
   for (const t of lista) { if (!dias.has(t.date)) dias.set(t.date, []); dias.get(t.date).push(t); }
   const blocos = [...dias].map(([d, ts]) => {

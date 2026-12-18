@@ -1125,7 +1125,7 @@ export function categoriaPorLoja(desc) {
 // saldo que o banco repassa de uma fatura para a outra (atraso, saldo anterior, fatura parcelada):
 // repete compras que já foram contadas, então é movimentação, não gasto. O "Crédito de atraso" é o par dele
 // (fecha a fatura antiga) e também não é pagamento nem estorno.
-export const SALDO_ROLADO = /^\s*(saldo em atraso|saldo anterior|saldo da fatura anterior|parcelamento de fatura|cr[eé]dito de atraso)/i;
+export const SALDO_ROLADO = /^\s*(saldo em atraso|saldo anterior|saldo da fatura anterior|parcelamento de fatura|cr[eé]dito de atraso|encerramento de d[ií]vida)/i;
 // </classificador>
 
 // ---------- aprendizado por palavras: o que vocês já classificaram ensina nomes parecidos ----------
