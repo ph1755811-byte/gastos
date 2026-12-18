@@ -436,13 +436,13 @@ html, body { overflow-x: clip; }
 .fech-tbl td.tot, .fech-tbl th.tot { font-weight: 700; border-left: 1px solid var(--line-2); }
 .fech-tbl tr.link { cursor: pointer; }
 .fech-tbl tr.fin th { font-style: italic; } .fech-tbl tr.caixa th, .fech-tbl tr.caixa td { border-top: 1px solid var(--line-2); }
-.fech-pdf { display: block; margin: -.3rem 0 .6rem auto; }
+.fech-acts { gap: .4rem; margin: -.3rem 0 .6rem; justify-content: flex-end; }
 .print-only { display: none; }
 /* PDF do fechamento: só a tabela, inteira, em paisagem e fundo branco */
 @media print {
   @page { size: A4 landscape; margin: 10mm; }
   body.imprimindo { background: #fff !important; color: #000 !important; }
-  body.imprimindo header, body.imprimindo nav.tabs, body.imprimindo .fab, body.imprimindo .monthnav, body.imprimindo .fech-pdf, body.imprimindo .toast { display: none !important; }
+  body.imprimindo header, body.imprimindo nav.tabs, body.imprimindo .fab, body.imprimindo .monthnav, body.imprimindo .fech-acts, body.imprimindo .toast { display: none !important; }
   body.imprimindo .print-only { display: block; margin-bottom: 4mm; }
   body.imprimindo .print-only h2 { margin: 0; font-size: 14pt; }
   body.imprimindo .print-only p { margin: 1mm 0 0; font-size: 9pt; color: #444; }
@@ -459,3 +459,9 @@ html, body { overflow-x: clip; }
   body.imprimindo .fech > p { color: #555; font-size: 7pt; padding: 0; }
   body.imprimindo * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+.fech-tbl tr.det th { padding-left: 2.1rem; font-weight: 400; color: var(--muted); font-size: .74rem; text-transform: capitalize; }
+.fech-tbl tr.det td { color: var(--muted); font-size: .74rem; }
+.fech-tbl tr.sep th, .fech-tbl tr.sep td { border-top: 1.2rem solid var(--card); }
+@media print { body.imprimindo .fech-tbl tr.det th, body.imprimindo .fech-tbl tr.det td { color: #444 !important; } body.imprimindo .fech-tbl tr.sep th, body.imprimindo .fech-tbl tr.sep td { border-top: 4mm solid #fff; } }
+.fech-tbl tr.det.info th { text-transform: none; }

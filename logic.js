@@ -415,13 +415,35 @@ export function gastoVariavelMensal(txs, tipoConta, today, meses = 3) {
  * Entrada de empréstimo vai para `financeiro` (fica fora do resultado, entra só na sobra de caixa).
  * Devolve { meses: [12 chaves], receitas, custos, financeiro: { cat: [12] }, comDados: [12 bool] }.
  */
+/**
+ * Caixa real das contas correntes, mês a mês: saldo no fim de cada mês = saldo de hoje − o que entrou/saiu depois;
+ * entradas/saídas = tudo o que movimentou a conta no mês (inclusive transferências, fatura e investimentos);
+ * faturas = pagamentos de fatura de cartão saídos da conta. movs: [{date, amount, category, description}] só do
+ * que de fato passou pela conta (lançamentos do banco). Devolve { ini, ent, sai, faturas, fim }; meses futuros = null.
+ */
+export function caixaMensal(movs, saldoHoje, meses, hoje = todayISO()) {
+  const out = { ini: [], ent: [], sai: [], faturas: [], fim: [] };
+  for (const mk of meses) {
+    const f = dayInMonth(mk, 31);
+    if (dayInMonth(mk, 1) > hoje) { for (const k of Object.keys(out)) out[k].push(null); continue; }
+    const doMes = movs.filter(t => monthKey(t.date) === mk && t.date <= hoje);
+    const depois = movs.filter(t => t.date > f && t.date <= hoje).reduce((a, t) => a + t.amount, 0);
+    const ent = round2(doMes.filter(t => t.amount > 0).reduce((a, t) => a + t.amount, 0));
+    const sai = round2(-doMes.filter(t => t.amount < 0).reduce((a, t) => a + t.amount, 0));
+    const fat = round2(-doMes.filter(t => t.amount < 0 && t.category === 'Pagamento de fatura' && !SALDO_ROLADO.test(t.description || '')).reduce((a, t) => a + t.amount, 0));
+    const sf = round2(saldoHoje - depois);
+    out.fim.push(sf); out.ent.push(ent); out.sai.push(sai); out.faturas.push(fat); out.ini.push(round2(sf - ent + sai));
+  }
+  return out;
+}
+
 /** Entrada de empréstimo/financiamento na conta: é dinheiro de terceiros, não receita (vai para "movimentação financeira"). */
 export const EMPRESTIMO_RECEBIDO = /empr[eé]stimo|financiamento/i;
 
 export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto }) {
   const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${pad(i + 1)}`);
   const idx = new Map(meses.map((m, i) => [m, i]));
-  const receitas = {}, custos = {}, financeiro = {}, comDados = meses.map(() => false);
+  const receitas = {}, custos = {}, financeiro = {}, detalhe = {}, comDados = meses.map(() => false);
   const soma = (o, c, i, v) => { (o[c] ||= Array(12).fill(0))[i] += v; };
   for (const t of txs) {
     if (t.status === 'previsto' || NAO_GASTO.has(t.category)) continue;
@@ -433,13 +455,21 @@ export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto 
     const abate = t.amount > 0 && (catGasto.has(t.category) || (ehCartao(t.account_id) && !!t.category));
     if (t.amount > 0 && !abate) continue;
     const i = idx.get(mesGasto(t)); if (i == null) continue;
-    soma(custos, t.category || 'Sem categoria', i, -t.amount); comDados[i] = true;
+    const cat = t.category || 'Sem categoria';
+    soma(custos, cat, i, -t.amount); comDados[i] = true;
+    // conta por conta: estabelecimento/descrição dentro da categoria
+    const nome = (nomeLoja(t.description) || String(t.description || '').trim() || 'sem descrição').replace(/\b\w/g, m => m.toUpperCase());
+    soma(detalhe[cat] ||= {}, nome, i, -t.amount);
+  }
+  for (const c of Object.keys(detalhe)) for (const nm of Object.keys(detalhe[c])) {
+    detalhe[c][nm] = detalhe[c][nm].map(round2);
+    if (detalhe[c][nm].every(v => Math.abs(v) < 0.005)) delete detalhe[c][nm];
   }
   for (const o of [receitas, custos, financeiro]) for (const c of Object.keys(o)) {
     o[c] = o[c].map(v => (round2(v) <= 0.004 && o === custos ? 0 : round2(v)));
     if (o[c].every(v => Math.abs(v) < 0.005)) delete o[c];
   }
-  return { meses, receitas, custos, financeiro, comDados };
+  return { meses, receitas, custos, financeiro, detalhe, comDados };
 }
 
 /**

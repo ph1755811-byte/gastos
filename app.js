@@ -827,7 +827,23 @@ function viewFechamento() {
   const tot = arr => L.round2(arr.reduce((a, b) => a + b, 0));
   const somaCol = o => f.meses.map((_, i) => L.round2(Object.values(o).reduce((a, v) => a + v[i], 0)));
   const rec = somaCol(f.receitas), cus = somaCol(f.custos), res = rec.map((v, i) => L.round2(v - cus[i]));
-  const fin = somaCol(f.financeiro), temFin = Object.keys(f.financeiro).length > 0, caixa = res.map((v, i) => L.round2(v + fin[i]));
+  const fin = somaCol(f.financeiro), temFin = Object.keys(f.financeiro).length > 0;
+  const fechadas = new Set(S.fechFechadas || []);
+  // caixa real: só o que passou pelas contas (lançamentos do banco; conta sem Open Finance: tudo)
+  const contas = scopeAccounts().filter(a => a.kind === 'conta');
+  const movs = S.transactions.filter(t => contaIds.has(t.account_id) && t.status !== 'previsto' && (t.external_id || !accById(t.account_id)?.balance_at));
+  const cx = L.caixaMensal(movs, sum(contas.map(balance)), f.meses, hoje);
+  const celCx = (v, cls = '') => `<td class="${cls}">${v == null ? '' : n(v)}</td>`;
+  const ultimo = (arr) => { for (let i = arr.length - 1; i >= 0; i--) if (arr[i] != null) return arr[i]; return null; };
+  const primeiro = (arr) => { for (let i = 0; i < arr.length; i++) if (arr[i] != null && f.comDados[i]) return arr[i]; return null; };
+  const somaCx = arr => L.round2(arr.reduce((a, v) => a + (v || 0), 0));
+  const blocoCaixa = () => `
+    <tr class="grp sep"><th>Caixa nas contas</th>${f.meses.map(() => '<td></td>').join('')}<td class="tot"></td></tr>
+    <tr class="sub"><th>Saldo no início do mês</th>${cx.ini.map(v => celCx(v)).join('')}<td class="tot">${primeiro(cx.ini) == null ? '' : n(primeiro(cx.ini))}</td></tr>
+    <tr class="sub"><th>(+) Entradas nas contas</th>${cx.ent.map(v => celCx(v)).join('')}<td class="tot">${n(somaCx(cx.ent))}</td></tr>
+    <tr class="sub"><th>(−) Saídas das contas</th>${cx.sai.map(v => celCx(v)).join('')}<td class="tot">${n(somaCx(cx.sai))}</td></tr>
+    <tr class="det info"><th>sendo faturas de cartão pagas</th>${cx.faturas.map(v => celCx(v)).join('')}<td class="tot">${n(somaCx(cx.faturas))}</td></tr>
+    <tr class="res"><th>(=) Saldo no fim do mês</th>${cx.fim.map(v => celCx(v, v != null && v < 0 ? 'neg' : '')).join('')}<td class="tot">${ultimo(cx.fim) == null ? '' : n(ultimo(cx.fim))}</td></tr>`;
   const ativo = i => f.comDados[i] && f.meses[i] <= mkHoje;           // mês com lançamentos (e não futuro)
   const n = v => S.ocultar ? '•••' : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const cel = (v, i, cls = '') => `<td class="${cls}">${ativo(i) ? (Math.abs(v) < 0.005 ? '<span class="muted">–</span>' : n(v)) : ''}</td>`;
@@ -839,19 +855,21 @@ function viewFechamento() {
     linha('Receitas', rec, 'grp'),
     ...ordem(f.receitas).map(([c, arr]) => linha(esc(c), arr, 'sub')),
     linha('(−) Custos', cus, 'grp'),
-    ...ordem(f.custos).map(([c, arr]) => `<tr class="sub link" data-action="fech-cat" data-v="${esc(c)}"><th>${esc(c)}</th>${arr.map((v, i) => cel(v, i)).join('')}${totCel(arr)}</tr>`),
+    ...ordem(f.custos).flatMap(([c, arr]) => { const aberta = !fechadas.has(c), det = ordem(f.detalhe[c] || {});
+      return [`<tr class="sub link" data-action="fech-toggle" data-v="${esc(c)}"><th>${det.length ? (aberta ? '▾ ' : '▸ ') : ''}${esc(c)}</th>${arr.map((v, i) => cel(v, i)).join('')}${totCel(arr)}</tr>`,
+        ...(aberta ? det.map(([nm, a2]) => `<tr class="det link" data-action="fech-cat" data-v="${esc(c)}"><th>${esc(nm)}</th>${a2.map((v, i) => cel(v, i)).join('')}${totCel(a2)}</tr>`) : [])]; }),
     `<tr class="res"><th>(=) Resultado</th>${res.map((v, i) => cel(v, i, v < 0 ? 'neg' : 'pos')).join('')}${totCel(res, tot(res.filter((_, i) => ativo(i))) < 0 ? 'neg' : 'pos')}</tr>`,
     `<tr class="pct"><th>% da receita</th>${res.map((v, i) => `<td>${ativo(i) && rec[i] ? Math.round(v / rec[i] * 100) + '%' : ''}</td>`).join('')}<td class="tot">${(() => { const r = tot(rec.filter((_, i) => ativo(i))); return r ? Math.round(tot(res.filter((_, i) => ativo(i))) / r * 100) + '%' : ''; })()}</td></tr>`,
-    ...(temFin ? [linha('(+) Empréstimos recebidos', fin, 'sub fin'),
-      `<tr class="res caixa"><th>(=) Sobra de caixa</th>${caixa.map((v, i) => cel(v, i, v < 0 ? 'neg' : 'pos')).join('')}${totCel(caixa, tot(caixa.filter((_, i) => ativo(i))) < 0 ? 'neg' : 'pos')}</tr>`] : []),
+    ...(temFin ? [linha("Empréstimos recebidos (fora do resultado)", fin, "det fin info")] : []),
+    blocoCaixa(),
   ].join('');
   const temDados = f.comDados.some(Boolean);
   return `<div class="monthnav"><button data-action="fech-ano" data-v="-1" aria-label="Ano anterior">‹</button><b>Fechamento ${ano}</b>
     <button data-action="fech-ano" data-v="1" aria-label="Próximo ano" ${ano >= +hoje.slice(0, 4) ? 'disabled' : ''}>›</button></div>
-  ${temDados ? `<button class="small fech-pdf" data-action="fech-pdf">⬇︎ Exportar PDF</button>
+  ${temDados ? `<div class="row end fech-acts"><button class="small ghost" data-action="fech-todas" data-v="${fechadas.size ? 'abrir' : 'fechar'}">${fechadas.size ? 'Abrir todas as despesas' : 'Recolher despesas'}</button><button class="small" data-action="fech-pdf">⬇︎ Exportar PDF</button></div>
   <div class="print-only"><h2>Fechamento ${ano}</h2><p>${esc(S.household?.name || 'Nossa casa')} · ${S.scope === 'casa' ? 'todos da casa' : esc(memberName(me()))} · gerado em ${L.fmtDate(hoje)}/${hoje.slice(0, 4)}</p></div>
   <section class="card fech"><div class="fech-wrap"><table class="fech-tbl"><thead>${cabec}</thead><tbody>${corpo}</tbody></table></div>
-    <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: por categoria; no cartão, pelo mês da fatura. Estornos abatem a categoria. Empréstimo recebido não é receita: fica fora do resultado e entra só na sobra de caixa. Os números batem com a Início. Toque numa categoria para ver os lançamentos.</p></section>`
+    <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: por categoria; no cartão, pelo mês da fatura. Estornos abatem a categoria. Empréstimo recebido não é receita: fica fora do resultado. Caixa nas contas: o que de fato entrou e saiu das contas pelo banco (inclui transferências, faturas pagas e investimentos), do saldo no início ao saldo no fim do mês. Toque numa categoria para abrir ou fechar o detalhe. Os números batem com a Início.</p></section>`
     : `<section class="card muted">Sem lançamentos em ${ano}.</section>`}`;
 }
 
@@ -1930,6 +1948,8 @@ function onClick(e) {
     case 'fechamento': S.view = 'fechamento'; render(); scrollTo(0, 0); break;
     case 'fech-pdf': { const t = document.title; document.title = `Fechamento ${S.fechAno || L.todayISO().slice(0, 4)}`;
       document.body.classList.add('imprimindo'); setTimeout(() => { window.print(); setTimeout(() => { document.body.classList.remove('imprimindo'); document.title = t; }, 500); }, 50); break; }
+    case 'fech-toggle': { const st = new Set(S.fechFechadas || []); st.has(v) ? st.delete(v) : st.add(v); S.fechFechadas = [...st]; const y = scrollY, x = $('.fech-wrap')?.scrollLeft; render(); scrollTo(0, y); const w2 = $('.fech-wrap'); if (w2 && x != null) w2.scrollLeft = x; break; }
+    case 'fech-todas': S.fechFechadas = v === 'abrir' ? [] : null; if (v !== 'abrir') { const c = document.querySelectorAll('[data-action=fech-toggle]'); S.fechFechadas = [...c].map(e => e.dataset.v); } render(); break;
     case 'fech-ano': S.fechAno = (S.fechAno || +L.todayISO().slice(0, 4)) + +v; render(); break;
     case 'fech-cat': { const ano = S.fechAno || +L.todayISO().slice(0, 4), mk = L.monthKey(L.todayISO());
       S.view = 'lancamentos'; S.month = String(ano) === mk.slice(0, 4) ? mk : `${ano}-12`; S.busca = ''; S.fAcc = ''; S.fCat = v === 'Sem categoria' ? '__sem' : v; render(); scrollTo(0, 0); break; }
