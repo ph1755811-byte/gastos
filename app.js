@@ -481,11 +481,11 @@ function kpiModal(qual) {
   const top = k.cats.slice(0, 4).map(([c, v]) => linha(esc(c), money(v), '', -1)).join('');
   const html = {
     gastos: `<h2>Gastos em ${k.nomeMes}</h2>
-      <p class="small">Tudo o que saiu das contas <b>e</b> do cartão em ${k.nomeMes}, já pago ou conciliado, <b>menos as entradas da mesma categoria</b> (estorno, devolução, reembolso). As compras no cartão contam pela <b>fatura</b> (de um fechamento ao outro), então o cartão bate com o valor da fatura.</p>
+      <p class="small">Tudo o que saiu das contas em ${k.nomeMes}, já pago ou conciliado, <b>menos as entradas da mesma categoria</b> (estorno, devolução, reembolso). O cartão entra uma vez só, pela <b>fatura paga no mês</b> — as compras dele não somam de novo. É o mesmo número do Fechamento.</p>
       <div class="conta">${top}${k.cats.length > 4 ? linha(`outras ${k.cats.length - 4} categorias`, money(L.round2(k.totGasto - sum(k.cats.slice(0, 4).map(c => c[1])))), '', -1) : ''}${linha('Total', money(k.totGasto), 'tot', -1)}</div>
       ${k.agendadoMes ? `<p class="small muted">Ainda faltam <b>${money(k.agendadoMes)}</b> agendados para este mês (fixos e contas a pagar). Eles não estão no total até serem pagos.</p>` : ''}
       ${k.totAnt ? `<p class="small muted">No mês anterior foram ${money(k.totAnt)}.</p>` : ''}
-      <p class="small muted">Não contam como gasto: transferência entre contas, pagamento de fatura (as compras já contaram) e investimentos.</p>`,
+      <p class="small muted">Não contam como gasto: transferência entre contas, investimentos e as compras do cartão uma a uma (elas já estão na fatura paga).</p>`,
     entradas: `<h2>Entradas em ${k.nomeMes}</h2>
       <p class="small">Dinheiro que <b>entrou no banco</b>, nas suas contas, com data em ${k.nomeMes}: salário, adiantamento, vale-transporte, rendimentos… Entrada numa categoria de gasto (um estorno no Mercado, por exemplo) não entra aqui: ela já abate o gasto dessa categoria.</p>
       <div class="conta">${linha('Total', money(k.entradas), 'tot', k.entradas)}</div>
@@ -539,14 +539,18 @@ function viewInicio() {
     }
     for (const c of Object.keys(o)) { o[c] = L.round2(o[c]); if (o[c] <= 0.004) delete o[c]; }
     return o; };
-  const porCat = gastosDoMes(sel), antCat = gastosDoMes(L.addMonthKey(sel, -1));
+  // gastos pelo regime de caixa: o cartão entra pela fatura paga no mês (igual ao Fechamento), não pelas compras
+  const colunaMes = k => { const f = fechamentoDoAno(+k.slice(0, 4)), i = f.meses.indexOf(k), o = {};
+    for (const [c, arr] of Object.entries(f.custos)) if (arr[i] > 0.004) o[c] = arr[i];
+    return { custos: o, receitas: L.round2(Object.values(f.receitas).reduce((a, v) => a + v[i], 0)), emprestimos: L.round2(Object.values(f.financeiro).reduce((a, v) => a + v[i], 0)) }; };
+  const colSel = colunaMes(sel);
+  const porCat = colSel.custos, antCat = colunaMes(L.addMonthKey(sel, -1)).custos;
   const cats = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
   const totGasto = L.round2(sum(cats.map(c => c[1]))), maxCat = cats[0]?.[1] || 1;
   const totAnt = L.round2(sum(Object.values(antCat)));
   // entrada em categoria de gasto já abate o gasto; entrada de empréstimo não é receita (vai à parte)
   const entradasMes = tx.filter(t => L.monthKey(t.date) === sel && t.status !== 'previsto' && !L.NAO_GASTO.has(t.category) && t.amount > 0 && contaIds.has(t.account_id) && !catGasto.has(t.category) && receitaDoBanco(t));
-  const emprestimos = L.round2(sum(entradasMes.filter(t => L.EMPRESTIMO_RECEBIDO.test(t.category || '')).map(t => t.amount)));
-  const entradas = L.round2(sum(entradasMes.filter(t => !L.EMPRESTIMO_RECEBIDO.test(t.category || '')).map(t => t.amount)));
+  const emprestimos = colSel.emprestimos, entradas = colSel.receitas;   // iguais ao Fechamento
   const agendadoMes = atual ? L.round2(-sum(tx.filter(t => L.monthKey(t.date) === sel && t.status === 'previsto' && t.amount < 0 && !L.NAO_GASTO.has(t.category)).map(t => t.amount))) : 0;
   const nomeMes = L.monthLabel(sel).split(' ')[0];
   const alerts = atual ? currentAlerts() : [];
@@ -888,16 +892,21 @@ function viewFixos() {
 }
 
 // ================================================================ fechamento: receitas, custos por categoria e resultado, mês a mês
-function viewFechamento() {
-  const hoje = L.todayISO(), mkHoje = L.monthKey(hoje), ano = S.fechAno || +hoje.slice(0, 4);
+/** Fechamento do ano no regime de caixa (cartão pela fatura paga) — o mesmo número na Início e no Fechamento. */
+function fechamentoDoAno(ano) {
   const contaIds = new Set(scopeAccounts().filter(a => a.kind === 'conta').map(a => a.id));
   const catGasto = new Set(catNomes('gasto'));
   const contasCasa = new Set(S.accounts.filter(a => a.kind === 'conta').map(a => a.id));
   const idsInternos = new Set(L.transferenciasInternas(S.transactions, id => contasCasa.has(id)).flatMap(p => [p.sai.id, p.entra.id]));
-  const f = L.fechamentoAno(scopeTx(), { ano, catGasto, cartaoPorFatura: true, ehInterna: t => idsInternos.has(t.id), receitaValida: receitaDoBanco,
+  return L.fechamentoAno(scopeTx(), { ano, catGasto, cartaoPorFatura: true, ehInterna: t => idsInternos.has(t.id), receitaValida: receitaDoBanco,
     nomeConta: id => `Paga pela conta de ${memberName(accById(id)?.owner_id)}`,
     ehConta: id => contaIds.has(id), ehCartao: id => accById(id)?.kind === 'cartao',
     mesGasto: t => { const a = accById(t.account_id); return a?.kind === 'cartao' ? L.competenciaCartao(t.date, a.closing_day || 1, a.due_day || 8) : L.monthKey(t.date); } });
+}
+function viewFechamento() {
+  const hoje = L.todayISO(), mkHoje = L.monthKey(hoje), ano = S.fechAno || +hoje.slice(0, 4);
+  const contaIds = new Set(scopeAccounts().filter(a => a.kind === 'conta').map(a => a.id));
+  const f = fechamentoDoAno(ano);
   const tot = arr => L.round2(arr.reduce((a, b) => a + b, 0));
   const somaCol = o => f.meses.map((_, i) => L.round2(Object.values(o).reduce((a, v) => a + v[i], 0)));
   const rec = somaCol(f.receitas), cus = somaCol(f.custos), res = rec.map((v, i) => L.round2(v - cus[i]));
