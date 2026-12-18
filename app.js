@@ -313,6 +313,8 @@ const myAccounts = () => S.accounts.filter(a => !a.archived && a.owner_id === me
 // administrador da casa (quem criou): pode lançar e pagar também nas contas dos outros e mudar o nome deles
 const isAdmin = () => isDemo || (S.household?.admin_id && S.household.admin_id === me());
 // receita só conta quando o dinheiro entrou no banco (conta sem Open Finance: o lançado à mão vale)
+// fatura paga saindo da conta corrente: é o gasto do cartão no regime de caixa (vermelho e conta nos gastos)
+const pagouFatura = t => t.amount < 0 && t.category === 'Pagamento de fatura' && accById(t.account_id)?.kind === 'conta' && !L.SALDO_ROLADO.test(t.description || '');
 const receitaDoBanco = t => !!t.external_id || !accById(t.account_id)?.balance_at;
 const podeMexer = a => a && (a.owner_id === me() || isAdmin());
 const projName = id => (S.projects.find(p => p.id === id) || {}).name;
@@ -375,7 +377,7 @@ function txRow(t, extra = '') {
     <div class="tx-main"><strong>${esc(t.description || '(sem descrição)')}</strong>
       <small>${L.fmtDate(t.date)} · ${esc(t.category || 'sem categoria')} · ${esc(a.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(a.owner_id)) : ''}</small>
       <div>${badges}</div></div>
-    <div class="amt ${L.NAO_GASTO.has(t.category) ? 'mov' : t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</div>${extra}</li>`;
+    <div class="amt ${L.NAO_GASTO.has(t.category) && !pagouFatura(t) ? 'mov' : t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</div>${extra}</li>`;
 }
 
 // ================================================================ telas
@@ -652,14 +654,14 @@ function extratoResultado() {
   // pagamento de fatura, transferência e investimento não são entrada nem gasto
   const catGasto = new Set(catNomes('gasto'));
   const ehEntrada = t => t.amount > 0 && contaNoTotal(t) && accById(t.account_id)?.kind === 'conta' && !catGasto.has(t.category) && receitaDoBanco(t) && !L.EMPRESTIMO_RECEBIDO.test(t.category || '');
-  const ehGasto = t => contaNoTotal(t) && (t.amount < 0 || (!ehEntrada(t) && (catGasto.has(t.category) || accById(t.account_id)?.kind === 'cartao')));
+  const ehGasto = t => (t.status !== 'previsto' && pagouFatura(t)) || (contaNoTotal(t) && (t.amount < 0 || (!ehEntrada(t) && (catGasto.has(t.category) || accById(t.account_id)?.kind === 'cartao'))));
   const ent = sum(tx.filter(ehEntrada).map(t => t.amount));
   const sai = sum(tx.filter(ehGasto).map(t => t.amount));
   const lista = S.fTipo === 'saida' ? tx.filter(ehGasto) : S.fTipo === 'entrada' ? tx.filter(ehEntrada) : tx;
   const dias = new Map();
   for (const t of lista) { if (!dias.has(t.date)) dias.set(t.date, []); dias.get(t.date).push(t); }
   const blocos = [...dias].map(([d, ts]) => {
-    const tot = sum(ts.filter(contaNoTotal).map(t => t.amount));
+    const tot = sum(ts.filter(t => contaNoTotal(t) || (t.status !== 'previsto' && pagouFatura(t))).map(t => t.amount));
     const { y, m, d: dd } = L.parseISO(d);
     const sem = DIAS_SEM[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()];
     return `<div class="dia"><span>${sem}, ${L.fmtDate(d)}${S.busca ? `/${String(y).slice(2)}` : ''}</span><b class="${tot < 0 ? 'neg' : tot > 0 ? 'pos' : 'muted'}">${tot ? money(tot) : '—'}</b></div><ul class="txlist">${ts.map(t => txRow(t)).join('')}</ul>`;
