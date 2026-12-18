@@ -842,7 +842,7 @@ function viewFechamento() {
     ...ordem(f.custos).map(([c, arr]) => `<tr class="sub link" data-action="fech-cat" data-v="${esc(c)}"><th>${esc(c)}</th>${arr.map((v, i) => cel(v, i)).join('')}${totCel(arr)}</tr>`),
     `<tr class="res"><th>(=) Resultado</th>${res.map((v, i) => cel(v, i, v < 0 ? 'neg' : 'pos')).join('')}${totCel(res, tot(res.filter((_, i) => ativo(i))) < 0 ? 'neg' : 'pos')}</tr>`,
     `<tr class="pct"><th>% da receita</th>${res.map((v, i) => `<td>${ativo(i) && rec[i] ? Math.round(v / rec[i] * 100) + '%' : ''}</td>`).join('')}<td class="tot">${(() => { const r = tot(rec.filter((_, i) => ativo(i))); return r ? Math.round(tot(res.filter((_, i) => ativo(i))) / r * 100) + '%' : ''; })()}</td></tr>`,
-    ...(temFin ? [...ordem(f.financeiro).map(([c, arr]) => linha(`(+) ${esc(c)} recebido`, arr, 'sub fin')),
+    ...(temFin ? [linha('(+) Empréstimos recebidos', fin, 'sub fin'),
       `<tr class="res caixa"><th>(=) Sobra de caixa</th>${caixa.map((v, i) => cel(v, i, v < 0 ? 'neg' : 'pos')).join('')}${totCel(caixa, tot(caixa.filter((_, i) => ativo(i))) < 0 ? 'neg' : 'pos')}</tr>`] : []),
   ].join('');
   const temDados = f.comDados.some(Boolean);
