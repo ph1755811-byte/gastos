@@ -470,3 +470,61 @@ html, body { overflow-x: clip; }
 .tabs button { flex: 1 1 0; min-width: 0; font-size: .58rem; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: flex-start; }
 .tabs button > svg { padding: 3px 9px; width: 22px; height: 22px; flex: none; }
 .tabs .badge { transform: translateX(9px); }
+
+/* =====================================================================
+   Tema "DRE": claro, verde oliva e verde escuro (as cores do fechamento)
+   ===================================================================== */
+:root {
+  color-scheme: light;
+  --bg: #f3f5ef; --card: #ffffff; --card-2: #eef1e8;
+  --ink: #1f2a14; --muted: #5f6b52; --faint: #8a947c;
+  --line: rgba(31, 42, 20, .10); --line-2: rgba(31, 42, 20, .18);
+  --brand: #10291f; --dre-escuro: #10291f; --dre-claro: #e8ede0;
+  --accent: #5c6b3c; --on-accent: #ffffff; --accent-2: #4a5a2c; --accent-bg: rgba(92, 107, 60, .14);
+  --pos: #3b6d11; --neg: #a32d2d; --warn: #8a5a00;
+}
+.top { background: var(--dre-escuro); border-bottom: 0; color: #fff; }
+.top .brand { color: #fff; }
+.top .seg { background: rgba(255, 255, 255, .10); border-color: transparent; }
+.top .seg button { color: #c9d3bb; }
+.top .seg button.on { background: var(--dre-claro); color: var(--dre-escuro); }
+.top .olho { background: rgba(255, 255, 255, .10); border-color: transparent; color: #e8ede0; }
+.top .brand .brand-ico { background: rgba(255, 255, 255, .14); }
+.seg button.on, .seg label:has(input:checked) { box-shadow: 0 1px 2px rgba(31, 42, 20, .12), inset 0 0 0 1px var(--line-2); }
+.tabs { background: rgba(255, 255, 255, .96); }
+.tabs button.on { color: var(--dre-escuro); }
+.tabs button.on > svg { background: var(--dre-claro); stroke: var(--dre-escuro); }
+.toast { background: var(--dre-escuro) !important; color: #fff !important; border-color: transparent !important; }
+.fab { background: var(--accent); color: #fff; box-shadow: 0 6px 16px rgba(31, 42, 20, .25); }
+.modal { background: rgba(16, 41, 31, .45); }
+.card { box-shadow: 0 1px 2px rgba(31, 42, 20, .05); }
+.fech-tbl tr.grp th, .fech-tbl tr.grp td { background: var(--dre-claro); }
+.fech-tbl thead th:first-child, .fech-tbl tbody th { background: var(--card); }
+.fech-tbl tr.grp th { background: var(--dre-claro); }
+.fech-tbl tr.sep th, .fech-tbl tr.sep td { border-top-color: var(--card); }
+.alert { border-color: rgba(138, 90, 0, .30); background: #fbf6ea; }
+.b.pend, .b.obra { background: rgba(138, 90, 0, .10); }
+.b.ok, .b.st-aprovado { background: rgba(59, 109, 17, .10); }
+.b.st-recusado, .b.atraso { background: rgba(163, 45, 45, .10); }
+.ico.ok { background: #fff; box-shadow: inset 0 0 0 1px var(--line); }
+
+/* Início: resultado em destaque, saldo e próximos vencimentos */
+.ini-hero { text-align: center; padding: 1.1rem 1rem 1rem; cursor: pointer; }
+.ini-hero small { color: var(--muted); }
+.ini-hero .num { display: block; font-size: 2rem; font-weight: 600; margin: .1rem 0 .55rem; letter-spacing: -.02em; }
+.ini-barra { height: 8px; background: var(--dre-claro); border-radius: 5px; overflow: hidden; }
+.ini-barra i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
+.ini-barra i.over { background: var(--neg); }
+.ini-saldo { cursor: pointer; }
+.ini-saldo .num { display: block; font-size: 1.5rem; font-weight: 600; letter-spacing: -.01em; }
+.venc { list-style: none; margin: 0; padding: 0; }
+.venc li { display: flex; align-items: center; gap: .7rem; padding: .55rem 0; border-top: 1px solid var(--line); }
+.venc li:first-child { border-top: 0; }
+.venc .dt { flex: none; width: 50px; text-align: center; font-size: .76rem; font-weight: 600; border-radius: 8px; padding: .3rem 0; background: var(--dre-claro); color: #3b4a26; }
+.venc .dt.hoje, .venc .dt.atr { background: var(--neg); color: #fff; }
+.venc .tx { flex: 1; min-width: 0; }
+.venc .tx b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.venc .tx small { color: var(--muted); }
+.venc .vl { font-weight: 600; white-space: nowrap; }
+.ver-mais { display: block; width: 100%; margin-top: .5rem; background: transparent; border: 0; color: var(--accent-2); font-weight: 600; font-size: .88rem; }
+.assist-conc { border-color: var(--accent) !important; }

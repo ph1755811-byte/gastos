@@ -544,33 +544,46 @@ function viewInicio() {
     <button class="primary" data-action="account-new">Cadastrar conta ou cartão</button>
     ${isDemo ? '<button class="ghost" data-action="demo-seed">Ver com dados de exemplo</button>' : ''}</section>`;
 
+  // próximos vencimentos (e recebimentos): o que está agendado, faturas e parcelas de empréstimo, vencidos primeiro
+  const venc = fluxoEventos(2).ev.filter(e => L.diffDays(e.date, today) <= 30).sort((x, y) => x.date.localeCompare(y.date) || x.amount - y.amount);
+  const aPagar30 = -sum(venc.filter(e => e.amount < 0).map(e => e.amount));
+  const tipoV = e => ({ fixo: 'fixo', agenda: 'agendado', fatura: 'fatura do cartão', emprestimo: 'empréstimo' })[e.tipo] || '';
+  const liV = e => { const d = e.date < today ? 'atr' : e.date === today ? 'hoje' : '';
+    return `<li><span class="dt ${d}">${d === 'hoje' ? 'hoje' : L.fmtDate(e.date)}</span><span class="tx"><b>${esc(e.description)}</b><small>${tipoV(e)}${d === 'atr' ? ' · vencido' : ''}${S.scope === 'casa' && e.who ? ' · ' + esc(memberName(e.who)) : ''}</small></span><span class="vl ${e.amount < 0 ? 'neg' : 'pos'}">${e.amount > 0 ? '+' : ''}${money(e.amount)}</span></li>`; };
+  const resMes = L.round2(entradas - totGasto), pctGasto = entradas ? Math.round(totGasto / entradas * 100) : null;
   return `
-  ${assistenteBox()}
   <div class="monthnav"><button data-action="inicio-mes" data-v="-1" aria-label="Mês anterior">‹</button><b>${L.monthLabel(sel)}</b>
     <button data-action="inicio-mes" data-v="1" aria-label="Próximo mês" ${atual ? 'disabled' : ''}>›</button></div>
   ${!atual ? '<button class="ghost small voltar-mes" data-action="inicio-mes" data-v="0">Voltar para o mês atual</button>' : ''}
   ${nDup ? `<section class="card alert"><p class="small"><b>${nDup} fixo${nDup > 1 ? 's' : ''} lançado${nDup > 1 ? 's' : ''} duas vezes</b> (à mão e pelo banco).</p><button class="primary small" data-action="tab" data-v="conciliar">Ver e juntar</button></section>` : ''}
-  ${alerts.length ? `<section class="card alert"><h3>Alertas de gastos</h3><ul>${alerts.slice(0, 4).map(a => `<li class="${a.nivel}">${esc(mascara(a.texto))}</li>`).join('')}</ul>
-    ${'Notification' in window && Notification.permission === 'default' ? '<button class="ghost small" data-action="notif">Avisar por notificação</button>' : ''}</section>` : ''}
-  <section class="grid2">
-    <div class="card kpi" data-action="kpi" data-v="gastos"><small>Gastos em ${nomeMes}${info}</small><b class="neg">${money(totGasto)}</b>${agendadoMes ? `<small>+ ${money(agendadoMes)} agendados</small>` : totAnt ? `<small>${totGasto > totAnt ? '▲' : '▼'} ${money(Math.abs(totGasto - totAnt))} vs mês anterior</small>` : ''}</div>
-    <div class="card kpi" data-action="kpi" data-v="entradas"><small>Entradas em ${nomeMes}${info}</small><b class="pos">${money(entradas)}</b><small>nas contas</small></div>
-    <div class="card kpi" data-action="kpi" data-v="resultado"><small>Resultado de ${nomeMes}${info}</small><b class="${entradas - totGasto < 0 ? 'neg' : 'pos'}">${money(L.round2(entradas - totGasto))}</b><small>${emprestimos ? `+ empréstimo ${money(emprestimos)} = caixa ${money(L.round2(entradas - totGasto + emprestimos))}` : 'entradas − gastos'}</small></div>
-    ${atual ? `<div class="card kpi" data-action="kpi" data-v="previsto"><small>Saldo no fim do mês${info}</small><b class="${previsto < 0 ? 'neg' : 'pos'}">${money(previsto)}</b><small>hoje <span class="${saldo < 0 ? 'neg' : 'pos'}">${money(saldo)}</span></small></div>`
-      : `<div class="card kpi" data-action="kpi" data-v="saldo"><small>Saldo em conta hoje${info}</small><b class="${saldo < 0 ? 'neg' : 'pos'}">${money(saldo)}</b></div>`}
+  <section class="card ini-hero" data-action="kpi" data-v="resultado">
+    <small>Resultado de ${nomeMes}${info}</small>
+    <b class="num ${resMes < 0 ? 'neg' : 'pos'}">${money(resMes)}</b>
+    <div class="ini-barra"><i class="${pctGasto > 100 ? 'over' : ''}" style="width:${Math.min(100, pctGasto ?? 0)}%"></i></div>
+    <small>${pctGasto == null ? 'sem entradas no mês ainda' : `${pctGasto}% da receita gasta`} · entrou ${money(entradas)} · saiu ${money(totGasto)}</small>
+    ${emprestimos ? `<small class="muted" style="display:block;margin-top:.2rem">+ empréstimo recebido ${money(emprestimos)} (fora do resultado)</small>` : ''}
   </section>
-  <section class="card"><h3>Contas</h3><ul class="list">${contas.map(a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}</span></span><b class="${balance(a) < 0 ? 'neg' : 'pos'}">${money(balance(a))}</b></li>`).join('') || '<li class="muted">Nenhuma conta</li>'}${bens.map(a => `<li data-action="ben-saldo" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)} <small>· benefício${S.scope === 'casa' ? ' · ' + esc(memberName(a.owner_id)) : ''}</small></span></span><b class="${balance(a) < 0 ? 'neg' : 'pos'}">${money(balance(a))}</b></li>`).join('')}</ul></section>
-  <section class="card"><h3>Faturas</h3><ul class="list">${cards.map(c => { const i = invoices(c).find(x => x.status === 'aberta') || invoices(c).at(-1); return `<li data-action="ver-cartao" data-id="${c.id}"><span class="lead">${iconeConta(c, true)}<span>${esc(c.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(c.owner_id))}</small>` : ''}<br><small>aberta · vence ${L.fmtDate(i.dueDate)}</small></span></span><b>${money(i.total)}</b></li>`; }).join('') || '<li class="muted">Nenhum cartão</li>'}</ul></section>
-  <section class="card" data-dobra="categorias"><div class="row"><h3>Gastos de ${nomeMes} por categoria</h3>
-    <div class="mes-mini"><button data-action="inicio-mes" data-v="-1" data-fica="1" aria-label="Mês anterior">‹</button><button data-action="inicio-mes" data-v="1" data-fica="1" aria-label="Próximo mês" ${atual ? 'disabled' : ''}>›</button></div></div>
-    ${cats.length ? `<p class="small muted">Toque numa categoria para ver os lançamentos. ▲▼ comparam com o mês anterior.</p>` : ''}
-    ${cats.map(([c, v]) => { const a = antCat[c] || 0; return `<div class="bar" data-action="cat-mes" data-v="${esc(c)}"><span class="lead">${iconeCategoria(c === 'Sem categoria' ? '' : c, true)}<span>${esc(c)}</span></span><i style="width:${Math.max(3, v / maxCat * 100)}%"></i><b>${money(v)} <small class="${a ? (v > a ? 'neg' : 'pos') : 'muted'}">${a ? (v > a ? '▲' : '▼') : 'novo'}</small></b></div>`; }).join('') || `<p class="muted">Sem gastos em ${nomeMes}.</p>`}</section>
-  ${metasCard(sel)}
+  <section class="card ini-saldo" data-action="saldo-contas">
+    <small class="muted">Saldo nas contas hoje${info}</small>
+    <b class="num ${saldo < 0 ? 'neg' : ''}">${money(saldo)}</b>
+    ${atual ? `<small class="muted">fim do mês previsto <b class="${previsto < 0 ? 'neg' : ''}">${money(previsto)}</b></small>` : ''}
+  </section>
   ${pend ? `<button class="card banner" data-action="tab" data-v="conciliar">${pend} lançamento${pend > 1 ? 's' : ''} para conciliar →</button>` : ''}
-  ${obrasResumo()}
-  ${atual ? ciclosCard() : ''}
-  <section class="card"><div class="row"><h3>Próximos vencimentos e recebimentos</h3><button class="small ghost" data-action="agenda" data-v="pagar">ver agenda</button></div><ul class="list">${proximos.map(p => `<li><span>${L.fmtDate(p.date)} · ${esc(p.txt)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(p.who))}</small>` : ''}</span><b class="${p.v < 0 ? 'neg' : 'pos'}">${money(p.v)}</b></li>`).join('') || '<li class="muted">Nada nos próximos dias</li>'}</ul></section>
+  <section class="card"><div class="row"><h3>Próximos vencimentos</h3><small class="muted">30 dias · <b class="neg">${money(-aPagar30)}</b></small></div>
+    ${venc.length ? `<ul class="venc">${venc.slice(0, 7).map(liV).join('')}</ul>` : '<p class="muted small">Nada vencendo nos próximos 30 dias.</p>'}
+    <button class="ver-mais" data-action="agenda" data-v="pagar">Ver contas a pagar${venc.length > 7 ? ` (+${venc.length - 7})` : ''}</button></section>
 `;
+}
+
+/** Saldo nas contas: o que compõe o total (conta por conta, com ícone) e os benefícios à parte. */
+function saldoContasModal() {
+  const accs = scopeAccounts(), contas = accs.filter(a => a.kind === 'conta'), bens = accs.filter(a => a.kind === 'beneficio');
+  const li = a => `<li data-action="account-edit" data-id="${a.id}"><span class="lead">${iconeConta(a, true)}<span>${esc(a.name)}${S.scope === 'casa' ? ` <small>· ${esc(memberName(a.owner_id))}</small>` : ''}${a.balance_at ? `<br><small class="muted">atualizado ${L.fmtDate(L.todayISO(new Date(a.balance_at)))}</small>` : ''}</span></span><b class="${balance(a) < 0 ? 'neg' : ''}">${money(balance(a))}</b></li>`;
+  openModal(`<h2>Saldo nas contas</h2>
+    <ul class="list">${contas.map(li).join('') || '<li class="muted">Nenhuma conta</li>'}</ul>
+    <div class="conta-l tot" style="display:flex;justify-content:space-between;padding:.6rem 0;border-top:1px solid var(--line-2);font-weight:600"><span>Total</span><b>${money(sum(contas.map(balance)))}</b></div>
+    ${bens.length ? `<h3 class="sub">Benefícios <small class="muted">(não entram no total)</small></h3><ul class="list">${bens.map(li).join('')}</ul>` : ''}
+    <button class="ghost" data-action="kpi" data-v="previsto">Ver saldo previsto no fim do mês</button>`);
 }
 
 function monthNav() {
@@ -1971,6 +1984,7 @@ function onClick(e) {
     }); break;
     case 'inicio-mes': { const hoje = L.monthKey(L.todayISO()); S.inicioMes = +v === 0 ? hoje : L.addMonthKey(S.inicioMes || hoje, +v); if (S.inicioMes > hoje) S.inicioMes = hoje; render(); const c = el.dataset.fica && $('[data-dobra="categorias"]'); c ? scrollTo(0, c.getBoundingClientRect().top + scrollY - ($('header')?.offsetHeight || 60) - 8) : scrollTo(0, 0); break; }
     case 'kpi': kpiModal(v); break;
+    case 'saldo-contas': saldoContasModal(); break;
     case 'fechamento': S.view = 'fechamento'; render(); scrollTo(0, 0); break;
     case 'fech-pdf': { const t = document.title; document.title = `Fechamento ${S.fechAno || L.todayISO().slice(0, 4)}`;
       document.body.classList.add('imprimindo'); setTimeout(() => { window.print(); setTimeout(() => { document.body.classList.remove('imprimindo'); document.title = t; }, 500); }, 50); break; }
