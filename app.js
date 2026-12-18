@@ -296,6 +296,8 @@ const ruleCat = key => (S.rules.find(r => r.merchant_key === key) || {}).categor
 const myAccounts = () => S.accounts.filter(a => !a.archived && a.owner_id === me());
 // administrador da casa (quem criou): pode lançar e pagar também nas contas dos outros e mudar o nome deles
 const isAdmin = () => isDemo || (S.household?.admin_id && S.household.admin_id === me());
+// receita só conta quando o dinheiro entrou no banco (conta sem Open Finance: o lançado à mão vale)
+const receitaDoBanco = t => !!t.external_id || !accById(t.account_id)?.balance_at;
 const podeMexer = a => a && (a.owner_id === me() || isAdmin());
 const projName = id => (S.projects.find(p => p.id === id) || {}).name;
 const activeProjects = () => S.projects.filter(p => p.active !== false);
@@ -469,9 +471,9 @@ function kpiModal(qual) {
       ${k.totAnt ? `<p class="small muted">No mês anterior foram ${money(k.totAnt)}.</p>` : ''}
       <p class="small muted">Não contam como gasto: transferência entre contas, pagamento de fatura (as compras já contaram) e investimentos.</p>`,
     entradas: `<h2>Entradas em ${k.nomeMes}</h2>
-      <p class="small">Dinheiro que entrou nas suas <b>contas</b> com data em ${k.nomeMes}: salário, adiantamento, vale-transporte, rendimentos… Entrada numa categoria de gasto (um estorno no Mercado, por exemplo) não entra aqui: ela já abate o gasto dessa categoria.</p>
+      <p class="small">Dinheiro que <b>entrou no banco</b>, nas suas contas, com data em ${k.nomeMes}: salário, adiantamento, vale-transporte, rendimentos… Entrada numa categoria de gasto (um estorno no Mercado, por exemplo) não entra aqui: ela já abate o gasto dessa categoria.</p>
       <div class="conta">${linha('Total', money(k.entradas), 'tot', k.entradas)}</div>
-      <p class="small muted">Não contam: transferência entre as suas próprias contas, valores ainda só previstos (o salário do dia 30, por exemplo, entra quando cair no banco) e empréstimo recebido, que é dinheiro emprestado e não receita${k.emprestimos ? ` (${money(k.emprestimos)} neste mês, mostrado no Resultado)` : ''}.</p>`,
+      <p class="small muted">Não contam: transferência entre as suas próprias contas, provisões — mesmo marcadas como recebidas à mão, só contam quando o crédito aparecer no banco e empréstimo recebido, que é dinheiro emprestado e não receita${k.emprestimos ? ` (${money(k.emprestimos)} neste mês, mostrado no Resultado)` : ''}.</p>`,
     resultado: `<h2>Resultado de ${k.nomeMes}</h2>
       <p class="small">Quanto sobrou (ou faltou) no mês: o que entrou menos o que foi gasto. Empréstimo recebido não entra no resultado; ele aparece embaixo, na sobra de caixa.</p>
       <div class="conta">${linha('Entradas', money(k.entradas), '', k.entradas)}${linha('− Gastos', money(-k.totGasto), '', -1)}${linha('= Resultado', money(L.round2(k.entradas - k.totGasto)), 'tot', k.entradas - k.totGasto)}
@@ -526,7 +528,7 @@ function viewInicio() {
   const totGasto = L.round2(sum(cats.map(c => c[1]))), maxCat = cats[0]?.[1] || 1;
   const totAnt = L.round2(sum(Object.values(antCat)));
   // entrada em categoria de gasto já abate o gasto; entrada de empréstimo não é receita (vai à parte)
-  const entradasMes = tx.filter(t => L.monthKey(t.date) === sel && t.status !== 'previsto' && !L.NAO_GASTO.has(t.category) && t.amount > 0 && contaIds.has(t.account_id) && !catGasto.has(t.category));
+  const entradasMes = tx.filter(t => L.monthKey(t.date) === sel && t.status !== 'previsto' && !L.NAO_GASTO.has(t.category) && t.amount > 0 && contaIds.has(t.account_id) && !catGasto.has(t.category) && receitaDoBanco(t));
   const emprestimos = L.round2(sum(entradasMes.filter(t => L.EMPRESTIMO_RECEBIDO.test(t.category || '')).map(t => t.amount)));
   const entradas = L.round2(sum(entradasMes.filter(t => !L.EMPRESTIMO_RECEBIDO.test(t.category || '')).map(t => t.amount)));
   const agendadoMes = atual ? L.round2(-sum(tx.filter(t => L.monthKey(t.date) === sel && t.status === 'previsto' && t.amount < 0 && !L.NAO_GASTO.has(t.category)).map(t => t.amount))) : 0;
@@ -851,7 +853,7 @@ function viewFechamento() {
   const catGasto = new Set(catNomes('gasto'));
   const contasCasa = new Set(S.accounts.filter(a => a.kind === 'conta').map(a => a.id));
   const idsInternos = new Set(L.transferenciasInternas(S.transactions, id => contasCasa.has(id)).flatMap(p => [p.sai.id, p.entra.id]));
-  const f = L.fechamentoAno(scopeTx(), { ano, catGasto, cartaoPorFatura: true, ehInterna: t => idsInternos.has(t.id),
+  const f = L.fechamentoAno(scopeTx(), { ano, catGasto, cartaoPorFatura: true, ehInterna: t => idsInternos.has(t.id), receitaValida: receitaDoBanco,
     nomeConta: id => `Paga pela conta de ${memberName(accById(id)?.owner_id)}`,
     ehConta: id => contaIds.has(id), ehCartao: id => accById(id)?.kind === 'cartao',
     mesGasto: t => { const a = accById(t.account_id); return a?.kind === 'cartao' ? L.competenciaCartao(t.date, a.closing_day || 1, a.due_day || 8) : L.monthKey(t.date); } });
@@ -906,6 +908,7 @@ function viewFechamento() {
     `<tr class="res"><th>(=) Resultado</th>${res.map((v, i) => cel(v, i, v < 0 ? 'neg' : 'pos')).join('')}${totCel(res, tot(res.filter((_, i) => ativo(i))) < 0 ? 'neg' : 'pos')}</tr>`,
     `<tr class="pct"><th>% da receita</th>${res.map((v, i) => `<td>${ativo(i) && rec[i] ? Math.round(v / rec[i] * 100) + '%' : ''}</td>`).join('')}<td class="tot">${(() => { const r = tot(rec.filter((_, i) => ativo(i))); return r ? Math.round(tot(res.filter((_, i) => ativo(i))) / r * 100) + '%' : ''; })()}</td></tr>`,
     ...(temFin ? [linha("Empréstimos recebidos (fora do resultado)", fin, "det fin info")] : []),
+    ...(f.provisao.some(v => v > 0.004) ? [`<tr class="det info"><th>Provisionado e ainda não recebido (fora da conta)</th>${f.provisao.map((v, i) => `<td>${f.meses[i] <= L.monthKey(hoje) && v > 0.004 ? n(v) : ''}</td>`).join('')}<td class="tot"></td></tr>`] : []),
     blocoTransf(),
     blocoCaixa(),
   ].join('');
@@ -915,7 +918,7 @@ function viewFechamento() {
   ${temDados ? `<div class="row end fech-acts"><button class="small ghost" data-action="fech-todas" data-v="${fechadas.size ? 'abrir' : 'fechar'}">${fechadas.size ? 'Abrir todas as despesas' : 'Recolher despesas'}</button><button class="small" data-action="fech-pdf">⬇︎ Exportar PDF</button></div>
   <div class="print-only"><h2>Fechamento ${ano}</h2><p>${esc(S.household?.name || 'Nossa casa')} · ${S.scope === 'casa' ? 'todos da casa' : esc(memberName(me()))} · gerado em ${L.fmtDate(hoje)}/${hoje.slice(0, 4)}</p></div>
   <section class="card fech"><div class="fech-wrap"><table class="fech-tbl"><thead>${cabec}</thead><tbody>${corpo}</tbody></table></div>
-    <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: saídas das contas por categoria, mais a <b>fatura do cartão paga no mês</b> (as compras do cartão não aparecem separadas). Estornos abatem a categoria. Empréstimo recebido não é receita: fica fora do resultado. Transferências ficam fora do resultado: "entre as contas da casa" é o que saiu de uma conta e entrou na outra (ex.: para pagar o cartão, que já conta na fatura); "outras pessoas" é para revisar — toque num nome para ver e reclassificar no Extrato. Caixa nas contas: o que de fato entrou e saiu das contas pelo banco (inclui transferências, faturas pagas e investimentos), do saldo no início ao saldo no fim do mês. Toque numa categoria para abrir ou fechar o detalhe. Regime de caixa: por isso os custos aqui podem diferir da Início, que mostra o cartão pelas compras do mês.</p></section>`
+    <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: saídas das contas por categoria, mais a <b>fatura do cartão paga no mês</b> (as compras do cartão não aparecem separadas). Estornos abatem a categoria. Receita só conta quando o dinheiro entra no banco; provisão (mesmo marcada como recebida à mão) aparece à parte, só para ver. Empréstimo recebido não é receita: fica fora do resultado. Transferências ficam fora do resultado: "entre as contas da casa" é o que saiu de uma conta e entrou na outra (ex.: para pagar o cartão, que já conta na fatura); "outras pessoas" é para revisar — toque num nome para ver e reclassificar no Extrato. Caixa nas contas: o que de fato entrou e saiu das contas pelo banco (inclui transferências, faturas pagas e investimentos), do saldo no início ao saldo no fim do mês. Toque numa categoria para abrir ou fechar o detalhe. Regime de caixa: por isso os custos aqui podem diferir da Início, que mostra o cartão pelas compras do mês.</p></section>`
     : `<section class="card muted">Sem lançamentos em ${ano}.</section>`}`;
 }
 
