@@ -473,22 +473,21 @@ export function gastoVariavelMensal(txs, tipoConta, today, { dias = 90, fixos = 
   return out;
 }
 
-/** Segunda-feira da semana de uma data. */
-export function inicioSemana(iso) { const { y, m, d } = parseISO(iso); return addDays(iso, -((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7)); }
+/** As quatro semanas de um mês: 1 a 7, 8 a 14, 15 a 21 e 22 até o fim. */
+export function semanasMes(mk) { return [[1, 7], [8, 14], [15, 21], [22, 31]].map(([a, b]) => ({ de: dayInMonth(mk, a), ate: dayInMonth(mk, b) })); }
 
 /**
- * Reparte a estimativa mensal da conta por semana (segunda a domingo, cortada na virada do mês), só nos dias depois de hoje.
+ * Reparte a estimativa mensal da conta pelas semanas do mês (semanasMes), só nos dias depois de hoje.
  * agendado: { 'AAAA-MM': valor } já lançado no mês (conta de luz, celular…), que sai da estimativa para não contar 2x.
  */
 export function estimativaSemanal(mensal, today, fim, agendado = {}) {
   const out = [];
   if (!(mensal > 0)) return out;
   for (let mk = monthKey(today); mk <= monthKey(fim); mk = addMonthKey(mk, 1)) {
-    const ult = parseISO(dayInMonth(mk, 31)).d, fimMes = dayInMonth(mk, 31), sem = [];
-    for (let ini = dayInMonth(mk, 1); ini <= fimMes;) {
-      const dom = addDays(inicioSemana(ini), 6), f = dom < fimMes ? dom : fimMes, de = ini <= today ? addDays(today, 1) : ini;
+    const ult = parseISO(dayInMonth(mk, 31)).d, sem = [];
+    for (const { de: ini, ate: f } of semanasMes(mk)) {
+      const de = ini <= today ? addDays(today, 1) : ini;
       if (de <= f && f <= fim) sem.push({ de, date: f, dias: diffDays(f, de) + 1 });
-      ini = addDays(f, 1);
     }
     const nd = sem.reduce((s, x) => s + x.dias, 0), bruto = mensal * nd / ult, liquido = Math.max(0, bruto - (agendado[mk] || 0));
     for (const s of sem) { const v = round2(liquido * s.dias / nd); if (v > 0) out.push({ ...s, amount: -v }); }
@@ -665,18 +664,18 @@ export function cashFlow(saldoInicial, eventos, today, fim = null, realizados = 
 }
 
 /**
- * As semanas (segunda a domingo, cortadas na virada do mês) de um mês do fluxo: [{ de, ate, saldoInicial, entradas, saidas, saldoFinal }].
+ * As semanas (semanasMes) de um mês do fluxo: [{ de, ate, saldoInicial, entradas, saidas, saldoFinal }].
  * m = mês do cashFlow; movs = tudo o que entra e sai nele ({ date, amount }: já realizado + previsto). A última fecha com o saldo final do mês.
  */
 export function semanasDoMes(m, movs) {
-  const fim = dayInMonth(m.mk, 31), out = [];
+  const out = [];
   let s = m.saldoInicial;
-  for (let de = dayInMonth(m.mk, 1); de <= fim;) {
-    const dom = addDays(inicioSemana(de), 6), ate = dom < fim ? dom : fim, l = movs.filter(t => t.date >= de && t.date <= ate);
+  for (const { de, ate } of semanasMes(m.mk)) {
+    const l = movs.filter(t => t.date >= de && t.date <= ate);
     const entradas = round2(l.filter(t => t.amount > 0).reduce((a, t) => a + t.amount, 0)), saidas = round2(l.filter(t => t.amount < 0).reduce((a, t) => a + t.amount, 0));
     const saldoFinal = round2(s + entradas + saidas);
     out.push({ de, ate, saldoInicial: s, entradas, saidas, saldoFinal });
-    s = saldoFinal; de = addDays(ate, 1);
+    s = saldoFinal;
   }
   return out;
 }
