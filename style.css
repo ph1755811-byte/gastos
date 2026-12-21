@@ -549,6 +549,9 @@ html, body { overflow-x: clip; }
 .fl-mes td:nth-child(n+2), .fl-mes th:nth-child(n+2) { text-align: right; white-space: nowrap; }
 .fl-mes { font-size: .74rem; }
 .fl-mes th { white-space: normal !important; vertical-align: bottom; }
+.fl-mes tr:not(.sem) > td, .fl-mes tr:not(.sem) > td b { font-weight: 700; }
+.fl-mes tr.sem > td { font-size: .7rem; } .fl-mes tr.sem > td:first-child { padding-left: .7rem; color: var(--muted); white-space: nowrap; }
+.fl-mes tr.sem.atual > td { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .fl-cat { border-bottom: 1px solid var(--line); }
 .fl-cat summary { display: flex; justify-content: space-between; gap: .5rem; padding: .6rem 0; cursor: pointer; }
 .list li.est { font-style: italic; }

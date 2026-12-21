@@ -1095,18 +1095,22 @@ function fluxoAbrir(i) {
     ${pontuais.length ? `<h3 class="sub">Fora da média <small class="muted">(compra única de ${money(L.GASTO_PONTUAL)} ou mais)</small></h3><ul class="list">${pontuais.map(liFluxo).join('')}</ul>` : ''}`);
 }
 const liFluxo = t => `<li ${t.id ? `data-action="edit" data-id="${t.id}"` : ''}><span>${L.fmtDate(t.date)} · ${esc(tituloLanc(t.description).t)}${t.category ? `<br><small class="muted">${esc(t.category)}</small>` : ''}</span><b class="${t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</b></li>`;
-function fluxoMes(mk) {
-  const cf = S._fluxo?.cf, m = cf?.meses.find(x => x.mk === mk); if (!m) return;
-  const li = (e, i) => L.monthKey(e.date) !== mk ? '' : `<li data-action="fluxo-abrir" data-v="${i}"><span>${L.fmtDate(e.date)} · ${esc(e.description)}</span><b class="${e.amount < 0 ? 'neg' : 'pos'}">${money(e.amount)}</b></li>`;
+const semanasFluxo = m => L.semanasDoMes(m, [...S._fluxo.feitos, ...S._fluxo.cf.eventos]);
+/** Abre os lançamentos de um mês ('2026-12') ou de uma semana ('2026-12-21') do fluxo. */
+function fluxoMes(v) {
+  const cf = S._fluxo?.cf, mk = v.slice(0, 7), mes = cf?.meses.find(x => x.mk === mk); if (!mes) return;
+  const sem = v.length > 7 ? semanasFluxo(mes).find(s => s.de === v) : null, m = sem || mes;
+  const de = sem ? sem.de : L.dayInMonth(mk, 1), ate = sem ? sem.ate : L.dayInMonth(mk, 31);
+  const li = (e, i) => e.date < de || e.date > ate ? '' : `<li data-action="fluxo-abrir" data-v="${i}"><span>${L.fmtDate(e.date)} · ${esc(e.description)}</span><b class="${e.amount < 0 ? 'neg' : 'pos'}">${money(e.amount)}</b></li>`;
   // no mês atual: primeiro o que já passou no banco, depois o que falta
-  const feitos = mk === L.monthKey(L.todayISO()) ? S._fluxo.feitos : [];
+  const feitos = S._fluxo.feitos.filter(t => t.date >= de && t.date <= ate);
   const bloco = (nome, total, sinal, ja, falta) => {
     const f = feitos.filter(t => sinal * t.amount > 0), p = cf.eventos.map((e, i) => sinal * e.amount > 0 ? li(e, i) : '').join(''), vf = L.round2(sum(f.map(t => t.amount)));
     return `<div class="row"><h3>${nome}</h3><b class="${sinal < 0 ? 'neg' : 'pos'}">${money(total)}</b></div>`
       + (f.length ? `<h3 class="sub">${falta} ${money(L.round2(total - vf))}</h3>` : '') + `<ul class="list">${p || '<li class="muted">Nada previsto.</li>'}</ul>`
       + (f.length ? `<h3 class="sub">${ja} ${money(vf)}</h3><ul class="list">${f.map(liFluxo).join('')}</ul>` : '');
   };
-  openModal(`<h2>${L.monthLabel(mk)}</h2>
+  openModal(`<h2>${sem ? `Semana de ${L.fmtDate(de)} a ${L.fmtDate(ate)}` : L.monthLabel(mk)}</h2>
     ${bloco('Entradas', m.entradas, 1, 'Já entrou', 'Falta entrar')}
     ${bloco('Saídas', m.saidas, -1, 'Já saiu', 'Falta sair')}`);
 }
@@ -1197,9 +1201,10 @@ function viewFluxo() {
   </section>
   ${cf.menor.saldo < 0 ? `<section class="card alert"><b>⚠️ O caixa fica negativo</b><br>Menor saldo: <b class="neg">${money(cf.menor.saldo)}</b> em ${L.fmtDate(cf.menor.date)}.</section>`
     : `<section class="card"><small class="muted">Menor saldo no período</small><br><b>${money(cf.menor.saldo)}</b> em ${L.fmtDate(cf.menor.date)}</section>`}
-  <section class="card"><h3>Por mês</h3><table class="tbl fl-mes"><thead><tr><th>Mês</th><th>Saldo inicial</th><th>Entradas</th><th>Saídas</th><th>Saldo final</th></tr></thead><tbody>
-    ${cf.meses.map(m => `<tr data-action="fluxo-mes" data-v="${m.mk}"><td>${L.monthLabel(m.mk).slice(0, 3)}/${m.mk.slice(2, 4)}</td><td class="${m.saldoInicial < 0 ? 'neg' : ''}">${n0(m.saldoInicial)}</td><td class="pos">${n0(m.entradas)}</td><td class="neg">${n0(m.saidas)}</td><td class="${m.saldoFinal < 0 ? 'neg' : ''}"><b>${n0(m.saldoFinal)}</b></td></tr>`).join('')}
-  </tbody></table><p class="small muted">Saldo inicial + entradas − saídas = saldo final. O mês atual é inteiro: o que já passou no banco desde o dia 1º mais o que ainda falta. Toque num mês ou numa linha para abrir os lançamentos.</p></section>
+  <section class="card"><h3>Por mês e semana</h3><table class="tbl fl-mes"><thead><tr><th>Mês</th><th>Saldo inicial</th><th>Entradas</th><th>Saídas</th><th>Saldo final</th></tr></thead><tbody>
+    ${cf.meses.map(m => `<tr data-action="fluxo-mes" data-v="${m.mk}"><td>${L.monthLabel(m.mk).slice(0, 3)}/${m.mk.slice(2, 4)}</td><td class="${m.saldoInicial < 0 ? 'neg' : ''}">${n0(m.saldoInicial)}</td><td class="pos">${n0(m.entradas)}</td><td class="neg">${n0(m.saidas)}</td><td class="${m.saldoFinal < 0 ? 'neg' : ''}"><b>${n0(m.saldoFinal)}</b></td></tr>`
+      + semanasFluxo(m).map(s => `<tr data-action="fluxo-mes" data-v="${s.de}" class="sem ${s.de <= today && today <= s.ate ? 'atual' : ''}"><td>${s.de.slice(8)} a ${s.ate.slice(8)}</td><td class="${s.saldoInicial < 0 ? 'neg' : ''}">${n0(s.saldoInicial)}</td><td class="pos">${n0(s.entradas)}</td><td class="neg">${n0(s.saidas)}</td><td class="${s.saldoFinal < 0 ? 'neg' : ''}">${n0(s.saldoFinal)}</td></tr>`).join('')).join('')}
+  </tbody></table><p class="small muted">Saldo inicial + entradas − saídas = saldo final. O mês atual é inteiro: o que já passou no banco desde o dia 1º mais o que ainda falta. Semanas de segunda a domingo, cortadas na virada do mês; a semana de hoje está destacada. Toque num mês ou numa semana para abrir os lançamentos.</p></section>
   <section class="card"><h3>Dia a dia <small class="muted">(de hoje em diante)</small></h3><table class="tbl"><thead><tr><th>Data</th><th>Descrição</th><th>Valor</th><th>Saldo</th></tr></thead><tbody>
     ${cf.eventos.map((e, i) => `<tr data-action="fluxo-abrir" data-v="${i}" class="${e.atrasado ? 'late' : ''}${e.tipo === 'estimativa' ? ' est' : ''}"><td>${L.fmtDate(e.date)}</td><td>${esc(e.description)}${e.atrasado ? ' <small class="neg">(vencido)</small>' : ''}</td><td class="${e.amount < 0 ? 'neg' : 'pos'}">${money(e.amount)}</td><td class="${e.saldo < 0 ? 'neg' : ''}">${money(e.saldo)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sem movimentos previstos.</td></tr>'}
   </tbody></table>

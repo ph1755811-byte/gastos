@@ -664,6 +664,23 @@ export function cashFlow(saldoInicial, eventos, today, fim = null, realizados = 
   return { eventos: ev, meses: [...meses.values()], menor, saldoFinal: s };
 }
 
+/**
+ * As semanas (segunda a domingo, cortadas na virada do mês) de um mês do fluxo: [{ de, ate, saldoInicial, entradas, saidas, saldoFinal }].
+ * m = mês do cashFlow; movs = tudo o que entra e sai nele ({ date, amount }: já realizado + previsto). A última fecha com o saldo final do mês.
+ */
+export function semanasDoMes(m, movs) {
+  const fim = dayInMonth(m.mk, 31), out = [];
+  let s = m.saldoInicial;
+  for (let de = dayInMonth(m.mk, 1); de <= fim;) {
+    const dom = addDays(inicioSemana(de), 6), ate = dom < fim ? dom : fim, l = movs.filter(t => t.date >= de && t.date <= ate);
+    const entradas = round2(l.filter(t => t.amount > 0).reduce((a, t) => a + t.amount, 0)), saidas = round2(l.filter(t => t.amount < 0).reduce((a, t) => a + t.amount, 0));
+    const saldoFinal = round2(s + entradas + saidas);
+    out.push({ de, ate, saldoInicial: s, entradas, saidas, saldoFinal });
+    s = saldoFinal; de = addDays(ate, 1);
+  }
+  return out;
+}
+
 // ---------- orçamentos de obra ----------
 export const ITENS_OBRA = ['Móveis planejados', 'Pedreiro / mão de obra', 'Elétrica', 'Hidráulica', 'Pintura', 'Gesso e forro', 'Marmoraria',
   'Vidraçaria e esquadrias', 'Piso e revestimento', 'Material de construção', 'Marcenaria', 'Serralheria', 'Ar-condicionado', 'Projeto / arquiteto'];
