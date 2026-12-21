@@ -1035,7 +1035,7 @@ function viewMais() {
       ${['url', 'apikey', 'token'].map(k => `<label>${{ url: 'Endereço (URL)', apikey: 'apikey', token: 'Seu código (p_token) — não compartilhe' }[k]}<div class="row"><input readonly value="${esc(info[k])}"><button class="small" data-action="copy" data-v="${esc(info[k])}">Copiar</button></div></label>`).join('')}
       <button class="ghost small" data-action="new-token">Gerar novo código</button>
       <h3 class="sub">Alerta diário de vencimento</h3>
-      <p class="small">Automação "Hora do Dia" (ex.: 8h) no Atalhos, com o mesmo apikey e o seu código. Avisa contas vencidas, de hoje e de amanhã e as faturas do cartão.</p>
+      <p class="small">Automação "Hora do Dia" (ex.: 8h) no Atalhos, com o mesmo apikey e o seu código. Avisa só dos gastos: contas e faturas que vencem nos próximos 4 dias e o que ficou sem pagar (até 3 dias depois do vencimento).</p>
       <label>Endereço do alerta (URL)<div class="row"><input readonly value="${esc(info.digest)}"><button class="small" data-action="copy" data-v="${esc(info.digest)}">Copiar</button></div></label>`
       : '<p class="small muted">Disponível depois de conectar o Supabase (veja o LEIAME). No modo demonstração os dados ficam só neste aparelho.</p>'}
   </section>
