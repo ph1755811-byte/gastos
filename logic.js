@@ -264,9 +264,11 @@ export function valorFixo(r, mk) {
   if (!p?.valor) return Math.abs(r.amount);
   return round2(diasPresenciais(p.ref === 'mesmo' ? mk : addMonthKey(mk, 1), p.semana || [], p.fora || []).dias * p.valor);
 }
+/** O fixo já vale no mês mk? (`inicio` = data da primeira vez; vazio = sempre valeu) */
+export const fixoComecou = (r, mk) => !r.inicio || monthKey(r.inicio) <= mk;
 export function recurringToCreate(recs, txs, mk) {
   const have = new Set(txs.filter(t => t.recurring_id && t.ref_month === mk).map(t => t.recurring_id));
-  return recs.filter(r => r.active && r.account_id && !have.has(r.id) && !(r.por_dia && !valorFixo(r, mk))).map(r => ({
+  return recs.filter(r => r.active && fixoComecou(r, mk) && r.account_id && !have.has(r.id) && !(r.por_dia && !valorFixo(r, mk))).map(r => ({
     account_id: r.account_id, date: dayInMonth(mk, r.day), description: r.description,
     merchant_key: merchantKey(r.description),
     amount: r.kind === 'receita' ? valorFixo(r, mk) : -valorFixo(r, mk),

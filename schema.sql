@@ -44,6 +44,7 @@ create table if not exists recurring (
   kind text not null default 'despesa' check (kind in ('despesa', 'receita')),
   category text,
   active boolean not null default true,
+  inicio date,   -- primeira vez que o fixo acontece (vazio = sempre valeu)
   por_dia jsonb,   -- valor calculado por dia presencial: { valor, semana, ref, fora }
   created_at timestamptz not null default now()
 );

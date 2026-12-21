@@ -881,7 +881,8 @@ function viewFixos() {
   const ids = scopeIds(), mk = L.monthKey(L.todayISO());
   const recs = S.recurring.filter(r => ids.has(r.account_id)).sort((a, b) => a.day - b.day);
   const st = r => { const t = S.transactions.find(t => t.recurring_id === r.id && t.ref_month === mk); return !t ? '' : t.status === 'previsto' ? '<i class="b prev">previsto</i>' : '<i class="b ok">✓ este mês</i>'; };
-  const li = r => `<li data-action="rec-edit" data-id="${r.id}" class="${r.active ? '' : 'off'}"><span>dia ${r.day} · <b>${esc(r.description)}</b><br><small>${esc(accById(r.account_id)?.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(accById(r.account_id)?.owner_id)) : ''} · ${esc(r.category || '')}${r.por_dia ? `<br>${esc(textoPorDia(r.por_dia, mk))}` : ''}</small> ${st(r)}</span><b class="${r.kind === 'receita' ? 'pos' : 'neg'}">${money(r.kind === 'receita' ? L.valorFixo(r, mk) : -L.valorFixo(r, mk))}</b></li>`;
+  const vale = r => r.active && L.fixoComecou(r, mk);   // o total é o deste mês: o que ainda não começou fica de fora
+  const li = r => `<li data-action="rec-edit" data-id="${r.id}" class="${r.active ? '' : 'off'}"><span>dia ${r.day} · <b>${esc(r.description)}</b><br><small>${esc(accById(r.account_id)?.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(accById(r.account_id)?.owner_id)) : ''} · ${esc(r.category || '')}${r.por_dia ? `<br>${esc(textoPorDia(r.por_dia, mk))}` : ''}</small> ${L.fixoComecou(r, mk) ? st(r) : `<i class="b prev">começa em ${L.fmtDate(r.inicio)}/${r.inicio.slice(2, 4)}</i>`}</span><b class="${r.kind === 'receita' ? 'pos' : 'neg'}">${money(r.kind === 'receita' ? L.valorFixo(r, mk) : -L.valorFixo(r, mk))}</b></li>`;
   const rec = recs.filter(r => r.kind === 'receita'), desp = recs.filter(r => r.kind === 'despesa');
   // fixos com número de parcelas: viram contas a pagar mês a mês, mas aparecem aqui agrupados
   const parc = new Map();
@@ -905,8 +906,8 @@ function viewFixos() {
   const parcCard = parcs.length || emps.length ? `<section class="card"><div class="row"><h3>Parcelados</h3><b class="neg">${money(totMes)}/mês</b></div>
     <ul class="list">${emps.map(liE).join('')}${parcs.map(liP).join('')}</ul>
     <p class="small muted">${parcs.length ? 'Os parcelados cadastrados aqui também aparecem em Contas → A pagar. ' : ''}${emps.length ? 'Empréstimos marcados "banco" vêm do Open Finance e se atualizam sozinhos; cada parcela paga entra no extrato da conta.' : ''}</p></section>` : '';
-  return `<section class="card"><div class="row"><h3>Recebimentos</h3><b class="pos">${money(sum(rec.filter(r => r.active).map(r => L.valorFixo(r, mk))))}</b></div><ul class="list">${rec.map(li).join('') || '<li class="muted">Cadastre salários e outras entradas do mês.</li>'}</ul></section>
-  <section class="card"><div class="row"><h3>Gastos fixos</h3><b class="neg">${money(-sum(desp.filter(r => r.active).map(r => L.valorFixo(r, mk))))}</b></div><ul class="list">${desp.map(li).join('') || '<li class="muted">Aluguel, luz, internet, escola, assinaturas…</li>'}</ul></section>
+  return `<section class="card"><div class="row"><h3>Recebimentos</h3><b class="pos">${money(sum(rec.filter(vale).map(r => L.valorFixo(r, mk))))}</b></div><ul class="list">${rec.map(li).join('') || '<li class="muted">Cadastre salários e outras entradas do mês.</li>'}</ul></section>
+  <section class="card"><div class="row"><h3>Gastos fixos</h3><b class="neg">${money(-sum(desp.filter(vale).map(r => L.valorFixo(r, mk))))}</b></div><ul class="list">${desp.map(li).join('') || '<li class="muted">Aluguel, luz, internet, escola, assinaturas…</li>'}</ul></section>
   ${parcCard}
   <button class="primary block" data-action="rec-new">+ Novo fixo ou recebimento</button>`;
 }
@@ -1906,8 +1907,8 @@ function recForm(r = {}) {
     <div class="grid2"><label>Valor<input name="valor" inputmode="decimal" required value="${r.amount != null ? String(r.amount).replace('.', ',') : ''}"></label>
     <label>Dia do mês<input name="day" type="number" min="1" max="31" required value="${r.day || ''}"></label></div>
     ${novo ? `<div class="grid2"><label>Parcelas <small class="muted">(se houver)</small><input name="parc" type="number" min="2" max="120" inputmode="numeric" placeholder="Todo mês"></label>
-    <label>1ª parcela em<input name="mes0" type="month" value="${L.monthKey(L.todayISO())}"></label></div>
-    <p class="small muted parc-nota">Com parcelas, o app agenda uma por mês com o valor acima ("(1/10)", "(2/10)"…) e para na última. Vazio = repete todo mês.</p>` : ''}
+    <label>Começa em<input name="mes0" type="month" value="${L.monthKey(L.todayISO())}"></label></div>
+    <p class="small muted parc-nota">Com parcelas, o app agenda uma por mês com o valor acima ("(1/10)", "(2/10)"…) e para na última. Vazio = repete todo mês, a partir do mês escolhido.</p>` : r.inicio ? `<label>Começa em<input name="mes0" type="month" value="${L.monthKey(r.inicio)}"></label>` : ''}
     <label class="check"><input type="checkbox" name="pdOn" ${pd ? 'checked' : ''}> Calcular por dia presencial (vale-transporte)</label>
     <div class="pd ${pd ? '' : 'hidden'}"><label>Valor por dia<input name="pdValor" inputmode="decimal" value="${pd ? String(pd.valor).replace('.', ',') : ''}" placeholder="0,00"></label>
       <p class="small muted">Dias em que vai presencial</p><div class="pd-sem">${SEM_PRES.map(([d, n]) => `<label class="check"><input type="checkbox" name="pd${d}" ${!pd || pd.semana.includes(d) ? 'checked' : ''}>${n}</label>`).join('')}</div>
@@ -1929,6 +1930,8 @@ function recForm(r = {}) {
     const row = { kind: fd.kind, description: fd.desc.trim(), amount: porDia ? L.valorFixo({ por_dia: porDia }, mkAtual) : Math.abs(L.parseMoney(fd.valor)), day: parseInt(fd.day, 10),
       account_id: fd.acc, category: fd.cat.trim() || (fd.kind === 'receita' ? 'Salário' : null), active: !!fd.active };
     if (porDia || pd) row.por_dia = porDia;
+    if (/^\d{4}-\d{2}$/.test(fd.mes0 || '') && (r.inicio || fd.mes0 > mkAtual)) row.inicio = L.dayInMonth(fd.mes0, row.day);
+    else if (r.inicio) row.inicio = null;
     const n = parseInt(fd.parc || '0', 10);
     if (novo && n >= 2) {
       if (!row.amount) throw new Error('Informe o valor da parcela.');
