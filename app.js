@@ -2,6 +2,7 @@ import { createDB, isDemo } from './db.js';
 import * as L from './logic.js';
 import { seedDemo } from './demo.js';
 import { tabelaPDF } from './pdf.js';
+import { abrirInvest, ICONE_INVEST } from './invest.js';
 import { iconeTx, iconeConta, iconeCategoria } from './icones.js';
 
 const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'casa', fTipo: '', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas', inicioMes: L.monthKey(L.todayISO()), ocultar: !!localStorage.getItem('ocultar-valores'), concFiltro: 'todos', concRecolhido: !!localStorage.getItem('conc-recolhido'), benRecolhido: !!localStorage.getItem('ben-recolhido'), concAbertos: new Set() };
@@ -287,10 +288,17 @@ const OLHO = ['<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circ
   '<path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.9 0 3.6-.6 5-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'];
 const svg = (d, vb = '0 0 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
 const TABS = [['inicio', 'Início'], ['lancamentos', 'Extrato'], ['conciliar', 'Conciliar'], ['agenda', 'Contas'], ['orcamentos', 'Orçamentos'], ['fechamento', 'Fechamento'], ['mais', 'Mais']];
+const ICONE_CASA = svg('<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16"/><path d="M15 10h4a1 1 0 0 1 1 1v10"/><path d="M2.5 21h19"/><path d="M7.5 8h1.5M10.5 8H12M7.5 11.5h1.5M10.5 11.5H12M7.5 15h1.5M10.5 15H12M17.5 14h.01M17.5 17h.01"/><path d="M8.5 21v-2.5h3V21"/>');
+/** Os dois módulos no topo (Investimentos ainda é prévia, com dados de exemplo). */
+const modulos = on => `<div class="mods"><button data-action="mod-casa" data-iv="sair" class="${on === 'casa' ? 'on' : ''}"><span class="brand-ico">${ICONE_CASA}</span>${esc(S.household.name)}</button><button data-action="mod-invest" class="${on === 'invest' ? 'on' : ''}"><span class="brand-ico">${ICONE_INVEST}</span>Investimentos</button></div>`;
+function abrirModuloInvest() {
+  abrirInvest({ S, eu: S.members.findIndex(m => m.id === me()), oculto: () => S.ocultar, hoje: L.todayISO, toast, modulos: modulos('invest'),
+    alternarOlho: () => { S.ocultar = !S.ocultar; localStorage.setItem('ocultar-valores', S.ocultar ? '1' : ''); }, sair: () => { renderShell(); render(); scrollTo(0, 0); } });
+}
 function renderShell() {
   document.body.innerHTML = `
   <header class="top">
-    <div class="brand"><span class="brand-ico">${svg('<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16"/><path d="M15 10h4a1 1 0 0 1 1 1v10"/><path d="M2.5 21h19"/><path d="M7.5 8h1.5M10.5 8H12M7.5 11.5h1.5M10.5 11.5H12M7.5 15h1.5M10.5 15H12M17.5 14h.01M17.5 17h.01"/><path d="M8.5 21v-2.5h3V21"/>')}</span><span>${esc(S.household.name)}</span>${isDemo ? '<em class="tag">demo</em>' : ''}</div>
+    ${modulos('casa')}
     <div class="top-acoes"><button class="olho" data-action="olho" aria-label="Esconder ou mostrar valores">${svg(OLHO[S.ocultar ? 1 : 0])}</button>
     <div class="seg" id="scope"><button data-action="scope" data-v="minhas">Minhas</button><button data-action="scope" data-v="casa">Da casa</button></div></div>
   </header>
@@ -2176,6 +2184,8 @@ function onClick(e) {
     case 'kpi': kpiModal(v); break;
     case 'saldo-contas': saldoContasModal(); break;
     case 'fechamento': S.view = 'fechamento'; render(); scrollTo(0, 0); break;
+    case 'mod-invest': if (!document.body.classList.contains('iv')) abrirModuloInvest(); break;
+    case 'mod-casa': break;
     case 'fech-pdf': return exportarFechamento();
     case 'fech-toggle': { const st = new Set(S.fechFechadas || []); st.has(v) ? st.delete(v) : st.add(v); S.fechFechadas = [...st]; const y = scrollY, x = $('.fech-wrap')?.scrollLeft; render(); scrollTo(0, y); const w2 = $('.fech-wrap'); if (w2 && x != null) w2.scrollLeft = x; break; }
     case 'fech-todas': S.fechFechadas = v === 'abrir' ? [] : null; if (v !== 'abrir') { const c = document.querySelectorAll('[data-action=fech-toggle]'); S.fechFechadas = [...c].map(e => e.dataset.v); } render(); break;
