@@ -1046,29 +1046,7 @@ function fluxoEventos(meses) {
   return { saldo: sum(accs.filter(a => a.kind === 'conta').map(balance)), ev, fim };
 }
 
-/** Estimativa do gasto do dia a dia ainda não agendado (média dos últimos 90 dias), de amanhã até `fim`. */
-function estimativaDiaADia(fim, agenda = []) {
-  const today = L.todayISO(), accs = scopeAccounts();
-  const g = L.gastoVariavelMensal(S.transactions.filter(t => accs.some(a => a.id === t.account_id)), id => accById(id)?.kind, today, { fixos: S.recurring });
-  // conta já agendada no mês (luz, celular…) sai da estimativa daquele mês, para não contar duas vezes
-  const agendado = {};
-  for (const e of agenda) if (e.tipo === 'agenda' && e.amount < 0 && e.amount > -L.GASTO_PONTUAL && !e.quote_id && !e.project_id) {
-    const mk = L.monthKey(e.date < today ? today : e.date); agendado[mk] = (agendado[mk] || 0) - e.amount; }
-  const ev = L.estimativaSemanal(g.conta, today, fim, agendado).map(s => ({ ...s, description: `Gastos do dia a dia, ${L.fmtDate(s.de)} a ${L.fmtDate(s.date)} (estimativa)`, tipo: 'estimativa', base: 'conta' }));
-  // no cartão: a média entra na fatura de cada ciclo; o ciclo atual só pela parte que ainda falta
-  for (const c of accs.filter(a => a.kind === 'cartao')) {
-    const v = g.cartao[c.id]; if (!(v > 0)) continue;
-    const cl = c.closing_day || 1, du = c.due_day || 8;
-    for (let k = L.invoiceFor(today, cl, du).key; ; k = L.addMonthKey(k, 1)) {
-      const i = L.invoiceByKey(k, cl, du); if (i.dueDate > fim) break;
-      const frac = Math.max(0, Math.min(1, L.diffDays(i.closeDate, today) / 30));
-      if (frac > 0.02) ev.push({ date: i.dueDate, amount: -L.round2(v * frac), description: `Gastos no ${c.name} (estimativa)`, tipo: 'estimativa', base: c.id });
-    }
-  }
-  return { ev, g, media: L.round2(g.conta + sum(Object.values(g.cartao))) };
-}
-
-/** Abre o que forma uma linha do fluxo: o lançamento, a fatura ou, na estimativa, os gastos que deram a média. */
+/** Abre o que forma uma linha do fluxo: o lançamento, o fixo, a parcela do empréstimo ou a fatura. */
 function fluxoAbrir(i) {
   const e = S._fluxo?.cf.eventos[i]; if (!e) return;
   if (e.id) return txForm(S.transactions.find(t => t.id === e.id));
@@ -1077,22 +1055,8 @@ function fluxoAbrir(i) {
     const resto = L.round2(-f.remaining - sum(f.items.map(t => t.amount)));
     return openModal(`<h2>${esc(e.description)}</h2><p class="small muted">Vence em ${L.fmtDate(f.dueDate)} · falta pagar <b>${money(f.remaining)}</b></p><ul class="list">${f.items.map(liFluxo).join('')}${Math.abs(resto) > 0.01 ? `<li><span>Pagamentos e saldo da fatura anterior</span><b class="${resto < 0 ? 'neg' : 'pos'}">${money(resto)}</b></li>` : ''}</ul>`);
   }
-  if (e.tipo !== 'estimativa') { if (e.recurring_id) return recForm(S.recurring.find(r => r.id === e.recurring_id)); return openModal(`<h2>${esc(e.description)}</h2><p>${L.fmtDate(e.original)} · <b>${money(e.amount)}</b></p>`); }
-  const g = S._fluxo.est.g, its = g.itens[e.base] || [], cats = new Map();
-  for (const t of its) { const c = t.category || 'Sem categoria'; if (!cats.has(c)) cats.set(c, []); cats.get(c).push(t); }
-  const lista = [...cats].map(([c, l]) => ({ c, l: l.sort((a, b) => b.date.localeCompare(a.date)), v: sum(l.map(t => t.amount)) })).sort((a, b) => a.v - b.v);
-  // parte de cada categoria no valor da linha: a soma fecha com ele (o arredondamento fica na maior)
-  const tot = sum(lista.map(x => x.v)) || 1;
-  for (const x of lista) x.parte = L.round2(e.amount * x.v / tot);
-  if (lista[0]) lista[0].parte = L.round2(lista[0].parte + e.amount - sum(lista.map(x => x.parte)));
-  const naSemana = e.base === 'conta' ? S._fluxo.cf.eventos.filter(x => x.tipo !== 'estimativa' && x.date >= e.de && x.date <= e.date) : [];
-  const pontuais = g.pontuais.filter(t => e.base === 'conta' ? accById(t.account_id)?.kind === 'conta' : t.account_id === e.base);
-  openModal(`<h2>${e.base === 'conta' ? `Semana de ${L.fmtDate(e.de)} a ${L.fmtDate(e.date)}` : esc(e.description)}</h2>
-    <div class="row"><h3>O que compõe o valor</h3><b class="neg">${money(e.amount)}</b></div>
-    ${lista.map(x => `<details class="fl-cat"><summary><span>${esc(x.c)} <small class="muted">${x.l.length} lançamento${x.l.length > 1 ? 's' : ''}</small></span><b>${money(x.parte)}</b></summary><p class="small muted">${money(x.v)} de ${L.fmtDate(g.de)} a ${L.fmtDate(g.ate)}; a parte ${e.base === 'conta' ? 'desta semana' : 'desta fatura'} é ${money(x.parte)}.</p><ul class="list">${x.l.map(liFluxo).join('')}</ul></details>`).join('')}
-    <p class="small muted">${e.base === 'conta' ? 'Essa semana' : 'Essa parte da fatura'} ainda não aconteceu: o valor é a média destes lançamentos dos últimos 90 dias${e.base === 'conta' ? ', menos as contas já agendadas no mês' : ''}. Toque numa categoria para ver cada um.</p>
-    ${naSemana.length ? `<h3 class="sub">Agendado nesta semana <small class="muted">(em linhas próprias, fora deste valor)</small></h3><ul class="list">${naSemana.map(x => liFluxo({ ...x, date: x.original })).join('')}</ul>` : ''}
-    ${pontuais.length ? `<h3 class="sub">Fora da média <small class="muted">(compra única de ${money(L.GASTO_PONTUAL)} ou mais)</small></h3><ul class="list">${pontuais.map(liFluxo).join('')}</ul>` : ''}`);
+  if (e.recurring_id) return recForm(S.recurring.find(r => r.id === e.recurring_id));
+  openModal(`<h2>${esc(e.description)}</h2><p>${L.fmtDate(e.original)} · <b>${money(e.amount)}</b></p>`);
 }
 const liFluxo = t => `<li ${t.id ? `data-action="edit" data-id="${t.id}"` : ''}><span>${L.fmtDate(t.date)} · ${esc(tituloLanc(t.description).t)}${t.category ? `<br><small class="muted">${esc(t.category)}</small>` : ''}</span><b class="${t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</b></li>`;
 const semanasFluxo = m => L.semanasDoMes(m, [...S._fluxo.feitos, ...S._fluxo.cf.eventos]);
@@ -1188,13 +1152,10 @@ function viewFluxo() {
   const doMes = S.transactions.filter(t => contaIds.has(t.account_id) && t.status !== 'previsto' && L.monthKey(t.date) === L.monthKey(today) && t.date <= today && (t.external_id || !accById(t.account_id)?.balance_at));
   const internas = new Set(L.transferenciasInternas(doMes, id => contaIds.has(id)).flatMap(p => [p.sai.id, p.entra.id]));
   const feitos = doMes.filter(t => !internas.has(t.id)).sort((a, b) => b.date.localeCompare(a.date));
-  const est = estimativaDiaADia(fim, ev), comEst = S.fluxoEstim !== false;
-  const cf = L.cashFlow(saldo, comEst ? [...ev, ...est.ev] : ev, today, fim, feitos);
-  S._fluxo = { cf, est, feitos };
+  const cf = L.cashFlow(saldo, ev, today, fim, feitos);
+  S._fluxo = { cf, feitos };
   const n0 = v => money(v).replace(/R\$\s?/, '');
-  return `<div class="chips">${[3, 6, 12].map(n => `<button data-action="fluxo-meses" data-v="${n}" class="${S.fluxoMeses === n ? 'on' : ''}">${n} meses</button>`).join('')}
-    <button data-action="fluxo-estim" class="${comEst ? 'on' : ''}">${comEst ? '✓ ' : ''}Com gastos do dia a dia</button></div>
-  ${est.media > 0 ? `<p class="small muted pad">${comEst ? `Inclui uma estimativa de <b>${money(est.media)}/mês</b> de gastos do dia a dia (média dos últimos 90 dias, sem fixos, parcelados, obras, empréstimos, juros e compras únicas acima de R$ 1.000): na conta, por semana; no cartão, na fatura.` : 'Só o que está agendado: fixos, contas, faturas e empréstimos. Os gastos do dia a dia ainda não lançados ficam de fora.'}</p>` : ''}
+  return `<div class="chips">${[3, 6, 12].map(n => `<button data-action="fluxo-meses" data-v="${n}" class="${S.fluxoMeses === n ? 'on' : ''}">${n} meses</button>`).join('')}</div>
   <section class="grid2">
     <div class="card kpi"><small>Saldo hoje (contas)</small><b class="${saldo < 0 ? 'neg' : ''}">${money(saldo)}</b></div>
     <div class="card kpi"><small>Saldo ao final</small><b class="${cf.saldoFinal < 0 ? 'neg' : ''}">${money(cf.saldoFinal)}</b></div>
@@ -1206,9 +1167,9 @@ function viewFluxo() {
       + semanasFluxo(m).map(s => `<tr data-action="fluxo-mes" data-v="${s.de}" class="sem ${s.de <= today && today <= s.ate ? 'atual' : ''}"><td>${s.de.slice(8)} a ${s.ate.slice(8)}</td><td class="${s.saldoInicial < 0 ? 'neg' : ''}">${n0(s.saldoInicial)}</td><td class="pos">${n0(s.entradas)}</td><td class="neg">${n0(s.saidas)}</td><td class="${s.saldoFinal < 0 ? 'neg' : ''}">${n0(s.saldoFinal)}</td></tr>`).join('')).join('')}
   </tbody></table><p class="small muted">Saldo inicial + entradas − saídas = saldo final. O mês atual é inteiro: o que já passou no banco desde o dia 1º mais o que ainda falta. Semanas do dia 1 a 7, 8 a 14, 15 a 21 e 22 até o fim do mês; a de hoje está destacada. Toque num mês ou numa semana para abrir os lançamentos.</p></section>
   <section class="card"><h3>Dia a dia <small class="muted">(de hoje em diante)</small></h3><table class="tbl"><thead><tr><th>Data</th><th>Descrição</th><th>Valor</th><th>Saldo</th></tr></thead><tbody>
-    ${cf.eventos.map((e, i) => `<tr data-action="fluxo-abrir" data-v="${i}" class="${e.atrasado ? 'late' : ''}${e.tipo === 'estimativa' ? ' est' : ''}"><td>${L.fmtDate(e.date)}</td><td>${esc(e.description)}${e.atrasado ? ' <small class="neg">(vencido)</small>' : ''}</td><td class="${e.amount < 0 ? 'neg' : 'pos'}">${money(e.amount)}</td><td class="${e.saldo < 0 ? 'neg' : ''}">${money(e.saldo)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sem movimentos previstos.</td></tr>'}
+    ${cf.eventos.map((e, i) => `<tr data-action="fluxo-abrir" data-v="${i}" class="${e.atrasado ? 'late' : ''}"><td>${L.fmtDate(e.date)}</td><td>${esc(e.description)}${e.atrasado ? ' <small class="neg">(vencido)</small>' : ''}</td><td class="${e.amount < 0 ? 'neg' : 'pos'}">${money(e.amount)}</td><td class="${e.saldo < 0 ? 'neg' : ''}">${money(e.saldo)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sem movimentos previstos.</td></tr>'}
   </tbody></table>
-  <p class="small muted">Inclui: gastos fixos e recebimentos, contas agendadas, orçamentos aprovados, parcelas dos empréstimos do banco e faturas dos cartões (com parcelas futuras)${comEst ? ', mais a estimativa do dia a dia (em itálico)' : ''}. Vencidos não pagos entram como hoje. Saldo de hoje = contas correntes (benefícios ficam de fora).</p></section>`;
+  <p class="small muted">Inclui: gastos fixos e recebimentos, contas agendadas, orçamentos aprovados, parcelas dos empréstimos do banco e faturas dos cartões (com parcelas futuras). Vencidos não pagos entram como hoje. Saldo de hoje = contas correntes (benefícios ficam de fora).</p></section>`;
 }
 
 function payableForm(tipo = 'pagar') {
@@ -2123,7 +2084,6 @@ function onClick(e) {
     case 'fluxo-abrir': fluxoAbrir(+v); break;
     case 'fluxo-mes': fluxoMes(v); break;
     case 'fluxo-meses': S.fluxoMeses = +v; render(); break;
-    case 'fluxo-estim': S.fluxoEstim = S.fluxoEstim === false; render(); break;
     case 'pagar-mes': { const atual = L.monthKey(L.todayISO()), cur = S.pagarMk || atual;
       if (v === 'tudo' || v === 'dois') S.pagarMk = v;
       else if (v === '0') S.pagarMk = atual;
