@@ -6,7 +6,7 @@ export const chave = l => [l.tipo, String(l.ativo).trim().toUpperCase(), PELO_VA
 const ordem = (a, b) => a.data.localeCompare(b.data) || String(a.created_at || '9').localeCompare(String(b.created_at || '9'));
 const soma = (l, f) => l.reduce((s, x) => s + f(x), 0);
 
-// ---------- mercado: { cdi: [[AAAA-MM-DD, % ao dia]] em ordem, precos: { BTC: [[AAAA-MM-DD, preço]] } }
+// ---------- mercado: { cdi: [[AAAA-MM-DD, % ao dia]] em ordem, precos: { 'tipo|ATIVO': [[AAAA-MM-DD, preço]] } }
 const primeiroDesde = (l, d) => { let a = 0, b = l.length; while (a < b) { const m = (a + b) >> 1; if (l[m][0] < d) a = m + 1; else b = m; } return a; };
 /** Quanto R$ 1 vira de 'de' até 'ate' rendendo pct% do CDI (cada dia útil rende a taxa daquele dia). */
 export function fatorCDI(cdi, de, ate, pct) {
@@ -16,7 +16,9 @@ export function fatorCDI(cdi, de, ate, pct) {
 }
 /** CDI acumulado em cada mês, em %. */
 export const cdiMes = (cdi, mks) => mks.map(mk => ({ mk, v: (fatorCDI(cdi, mk + '-01', mk + '-32', 100) - 1) * 100 }));
-const cotacoesMercado = precos => Object.entries(precos || {}).flatMap(([ativo, l]) => l.map(([data, preco]) => ({ tipo: 'cripto', ativo, op: 'cotacao', data, quantidade: 0, preco, owner_id: '', created_at: '~' })));
+// precos: { 'acoes|PETR4': [[data, preço]], 'cripto|BTC': [...] }
+const cotacoesMercado = precos => Object.entries(precos || {}).flatMap(([k, l]) => { const [tipo, ativo] = k.split('|'); return l.map(([data, preco]) => ({ tipo, ativo, op: 'cotacao', data, quantidade: 0, preco, owner_id: '', created_at: '~' })); });
+export const BOLSA = new Set(['acoes', 'fiis', 'etf', 'exterior']);
 
 /** Posições até a data (inclusive). dono: só os lançamentos dessa pessoa (o preço de mercado vale para todos).
  *  mercado: renda fixa com % do CDI rende dia a dia; cripto usa o preço do dia. */

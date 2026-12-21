@@ -59,3 +59,17 @@ export const listaCripto = (seguidas = []) => comCache('lista:' + [...seguidas].
   return { top, minhas };
 });
 export async function buscaCripto(q) { const r = await json(`${CG}/search?query=${encodeURIComponent(q)}`); return r.coins.slice(0, 8).map(c => ({ id: c.id, simbolo: c.symbol.toUpperCase(), nome: c.name, img: c.thumb })); }
+
+// ---------- bolsa (ações, FIIs, ETFs): pela função cotacoes do Supabase, que guarda a chave da brapi
+/** Preço de agora e histórico (o que a brapi mandou + o que já está guardado no banco). */
+export const bolsa = (db, tickers, desde) => comCache('bolsa:' + [...tickers].sort().join(','), 30 * 6e4, async () => {
+  const [r, guardados] = await Promise.all([db.cotacoes({ tickers }), db.investPrecos(tickers.filter(t => !t.startsWith('^')), desde).catch(() => [])]);
+  const out = {};
+  for (const [t, c] of Object.entries(r.cotacoes || {})) {
+    const hist = new Map(guardados.filter(g => g.ticker === t).map(g => [g.data, +g.preco]));
+    for (const [d, p] of c.hist) hist.set(d, p);
+    out[t] = { ...c, hist: [...hist].sort((a, b) => a[0].localeCompare(b[0])) };
+  }
+  return { cotacoes: out, erros: r.erros || {} };
+});
+export const buscaBolsa = async (db, q) => (await db.cotacoes({ busca: q })).ativos || [];

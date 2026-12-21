@@ -1,5 +1,5 @@
 // Módulo Investimentos: moldura, menu e cores próprias, com o mesmo login e as mesmas pessoas do app de gastos.
-import { posicoes, totais, meses, maisMes, evolucao, fatorCDI, cdiMes, valorProv, filtraProv, proventosPor, prov12, historico, montar, vendaSemSaldo, chave, PELO_VALOR } from './invest-calc.js';
+import { posicoes, totais, meses, maisMes, evolucao, fatorCDI, cdiMes, BOLSA, valorProv, filtraProv, proventosPor, prov12, historico, montar, vendaSemSaldo, chave, PELO_VALOR } from './invest-calc.js';
 import * as M from './invest-mercado.js';
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -106,6 +106,7 @@ const GR = {
   evol: W => grBarras(W, ev(V.periodo), [{ t: 'Valor aplicado', c: 'var(--g1)', f: d => Math.min(d.custo, d.saldo), r: d => d.custo }, { t: 'Ganho de Capital', c: 'var(--g2)', f: d => Math.max(0, d.ganho), r: d => d.ganho }]),
   prov: W => grBarras(W, provGraf(), [{ t: 'Recebidos', c: 'var(--g1)', f: d => d.pago }, { t: 'A receber', c: 'var(--g5)', f: d => d.receber }], { reto: true, clique: 'mesprov' }),
   cdi: W => grBarras(W, cdiMes(V.mk.cdi, meses('12', X.hoje()).slice(1)), [{ t: 'CDI no mês', c: 'var(--g1)', f: d => d.v }], { fmt: v => fm(v) + '%' }),
+  papel: W => { const h = V.papel?.hist || [], passo = Math.max(1, Math.ceil(h.length / 60)), l = h.filter((_, i) => i % passo === 0 || i === h.length - 1).map(([d, v]) => ({ rot: d.slice(8) + '/' + d.slice(5, 7), v })); return l.length > 1 ? grLinha(W, l, d => d.v, 'var(--g1)', 'Preço', R, v => X.oculto() ? '•••' : 'R$ ' + fm(v, v < 100 ? 2 : 0)) : '<p class="iv-cinza">O histórico deste ativo vai se formando dia a dia, a partir de hoje.</p>'; },
   cripto: W => { const h = V.moeda?.hist || [], passo = Math.max(1, Math.ceil(h.length / 60)), l = h.filter((_, i) => i % passo === 0 || i === h.length - 1).map(([d, v]) => ({ rot: d.slice(8) + '/' + d.slice(5, 7), v })); return l.length > 1 ? grLinha(W, l, d => d.v, 'var(--g1)', 'Preço', R, v => X.oculto() ? '•••' : 'R$ ' + fm(v, v < 10 ? 2 : 0)) : '<p class="iv-cinza">Sem histórico de preço.</p>'; },
   rent: W => grLinha(W, ev(V.periodo), d => d.rentab, 'var(--g1)', 'Rentabilidade'),
 };
@@ -128,6 +129,14 @@ const recentes = l => [...l].sort((a, b) => b.data.localeCompare(a.data) || Stri
 const bate = (...t) => !V.q || t.some(x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(V.q));
 const meusLanc = () => recentes(V.l.filter(l => (!V.dono || l.owner_id === V.dono) && bate(l.ativo, TIPOS[l.tipo]?.[0], l.pagamento)));
 const COLS = [['ativo', 'Ativo'], ['tipo', 'Tipo de ativo'], ['', 'Status do pagamento'], ['pagamento', 'Tipo de pagamento'], ['data_com', 'Data Com'], ['data', 'Data Pagamento'], ['quantidade', 'Quantidade'], ['preco', 'Valor do div.']];
+function blocoBolsa() {
+  if (!V.bolsa) return `<p class="iv-cinza">${V.mkErro ? 'Não consegui buscar as cotações agora.' : 'Carregando…'}</p>`;
+  const naCarteira = new Set(V.l.filter(l => BOLSA.has(l.tipo)).map(l => l.ativo.toUpperCase())), segue = t => +V.metas['seguirb:' + t] > 0;
+  const l = Object.entries(V.bolsa).filter(([t]) => !t.startsWith('^') && (naCarteira.has(t) || segue(t)) && bate(t, V.bolsa[t].nome)).sort((a, b) => a[0].localeCompare(b[0]));
+  if (!l.length) return '<p class="iv-cinza">Nenhum ativo da bolsa na carteira ainda. Busque um código acima para ver a cotação e acompanhar.</p>';
+  const spark = h => { const v = h.slice(-30).map(x => x[1]); if (v.length < 2) return ''; const a = Math.min(...v), z = Math.max(...v), y = n => 26 - (n - a) / (z - a || 1) * 22; return `<svg class="iv-spark" viewBox="0 0 100 30"><polyline fill="none" stroke="${v.at(-1) >= v[0] ? 'var(--v)' : 'var(--m)'}" stroke-width="1.6" points="${v.map((n, i) => `${(i / (v.length - 1) * 100).toFixed(1)},${y(n).toFixed(1)}`).join(' ')}"/></svg>`; };
+  return `<div class="iv-rola"><table class="iv-tab iv-clica iv-cripto"><tr><th>Ativo</th><th>Preço</th><th>Hoje</th><th class="iv-sp">Último mês</th><th></th></tr>${l.map(([t, c]) => `<tr data-iv="papel" data-v="${esc(t)}"><td><span class="iv-at">${c.logo ? `<img src="${esc(c.logo)}" alt="" width="26" height="26" loading="lazy">` : ''}<span><b>${esc(t)}</b><small>${esc(c.nome)}${naCarteira.has(t) ? ' · na carteira' : ''}</small></span></span></td><td><b>${R(c.preco)}</b></td><td>${pct(c.variacao || 0)}</td><td class="iv-sp">${spark(c.hist)}</td><td><button class="iv-estrela ${segue(t) ? 'on' : ''}" data-iv="seguirb" data-v="${esc(t)}" aria-label="${segue(t) ? 'Deixar de acompanhar' : 'Acompanhar'} ${esc(t)}">${svg(IC.estrela)}</button></td></tr>`).join('')}</table></div>`;
+}
 const T = {
   resumo() {
     const ps = pos(), t = totais(ps), pq = posQ(), p12 = soma(prov12(filtraProv(V.l, { dono: V.dono }), X.hoje()), valorProv);
@@ -170,10 +179,10 @@ const T = {
     const tabela = l => `<div class="iv-rola"><table class="iv-tab iv-clica iv-cripto"><tr><th>Moeda</th><th>Preço</th><th>24h</th><th>7 dias</th><th class="iv-sp">Últimos 7 dias</th><th></th></tr>${l.map(linha).join('')}</table></div>`;
     const minhas = cr ? cr.minhas.filter(c => bate(c.nome, c.simbolo)) : [], top = cr ? cr.top.filter(c => !cr.minhas.some(m => m.id === c.id) && bate(c.nome, c.simbolo)) : [];
     return `<p class="iv-atual">${V.mkBuscando ? 'Atualizando…' : V.mkT ? `Atualizado às ${new Date(V.mkT).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${new Date(V.mkT).toISOString().slice(0, 10) !== h ? ' de ' + new Date(V.mkT).toLocaleDateString('pt-BR') : ''}` : ''}${V.mkErro ? ' · sem conexão com a fonte, mostrando o último valor guardado' : ''} <button class="iv-link" data-iv="atualizar">Atualizar</button></p>
-    <div class="iv-kpis iv-inds">${kpi('CDI', aa == null ? null : fm(aa) + '% a.a.', cdiDia ? `${fm(c12 ?? 0)}% em 12 meses` : '')}${kpi('Selic meta', I ? fm(I.selic[1]) + '% a.a.' : null, I ? 'definida pelo Copom' : '')}${kpi('Dólar', I ? 'R$ ' + fm(I.dolar[1], 4) : null, I ? `${pct(dolVar)} · PTAX de ${dt(I.dolar[0])}` : '')}${kpi('IPCA', I ? fm(I.ipca[1]) + '%' : null, I ? 'em 12 meses, até ' + I.ipca[0].slice(5, 7) + '/' + I.ipca[0].slice(0, 4) : '')}</div>
+    <div class="iv-kpis iv-inds">${kpi('Ibovespa', V.bolsa?.['^BVSP'] ? fm(V.bolsa['^BVSP'].preco, 0) + ' pts' : null, V.bolsa?.['^BVSP'] ? pct(V.bolsa['^BVSP'].variacao || 0) + ' hoje' : '')}${kpi('CDI', aa == null ? null : fm(aa) + '% a.a.', cdiDia ? `${fm(c12 ?? 0)}% em 12 meses` : '')}${kpi('Selic meta', I ? fm(I.selic[1]) + '% a.a.' : null, I ? 'definida pelo Copom' : '')}${kpi('Dólar', I ? 'R$ ' + fm(I.dolar[1], 4) : null, I ? `${pct(dolVar)} · PTAX de ${dt(I.dolar[0])}` : '')}${kpi('IPCA', I ? fm(I.ipca[1]) + '%' : null, I ? 'em 12 meses, até ' + I.ipca[0].slice(5, 7) + '/' + I.ipca[0].slice(0, 4) : '')}</div>
     ${painel('CDI mês a mês', '', '<div class="iv-gr" data-gr="cdi"></div><p class="iv-aviso">É quanto rendeu, em cada mês, uma aplicação de 100% do CDI.</p>')}
     ${painel('Criptomoedas', `<label class="iv-busca">${svg(IC.lupa)}<input id="iv-bc" type="search" placeholder="Buscar moeda" autocomplete="off" value="${esc(V.bc || '')}" aria-label="Buscar criptomoeda"></label>`, `<div id="iv-bres"></div>${cr ? (minhas.length ? `<h4 class="iv-sub4">Acompanhando</h4>${tabela(minhas)}<h4 class="iv-sub4">Maiores do mercado</h4>` : '') + (top.length ? tabela(top) : '<p class="iv-cinza">Nenhuma moeda da lista bate com a pesquisa. Use "Buscar moeda" para procurar outras.</p>') : `<p class="iv-cinza">${V.mkErro ? 'Não consegui buscar as cotações agora.' : 'Carregando…'}</p>`}<p class="iv-aviso">Preços em reais da CoinGecko, com alguns minutos de atraso. Toque numa moeda para ver o gráfico; na estrela, para acompanhar.</p>`)}
-    ${painel('Ações, FIIs e ETFs', '', `<p>Para as cotações da bolsa atualizarem sozinhas falta a conta grátis na <b>brapi</b> (brapi.dev). Quando você criar, eu ligo aqui: patrimônio, ganho e rentabilidade passam a usar o preço do dia.</p><p class="iv-cinza">Enquanto isso, o preço desses ativos é o último que você lançou (use "Atualizar valor" no ativo).</p>`)}`;
+    ${painel('Ações, FIIs e ETFs', `<label class="iv-busca">${svg(IC.lupa)}<input id="iv-bb" type="search" placeholder="Buscar ação ou FII" autocomplete="off" value="${esc(V.bb || '')}" aria-label="Buscar ação ou FII"></label>`, `<div id="iv-bbres"></div>${blocoBolsa()}<p class="iv-aviso">Cotações da brapi, com alguns minutos de atraso. Toque num ativo para ver o gráfico; na estrela, para acompanhar.</p>`)}`;
   },
   lancamentos() { const l = meusLanc().filter(x => !V.tEvol || x.tipo === V.tEvol); return painel('Lançamentos', selTipo('tEvol'), (l.length ? `<ul class="iv-lista">${l.map(linhaLanc).join('')}</ul>` : nada()) + `<div class="iv-pegr">${btAdd(V.tEvol)}</div>`); },
 };
@@ -197,10 +206,22 @@ async function atualizarMercado(forcar) {
     const desde = [maisMes(h.slice(0, 7), -13) + '-01', ...V.l.filter(l => l.indice > 0).map(l => l.data)].sort()[0];
     const tarefas = [M.cdi(desde, h).then(marca).then(r => { V.mk.cdi = r.v; V.mkT = Math.max(V.mkT || 0, r.t); })];
     const sims = [...new Set(V.l.filter(l => l.tipo === 'cripto').map(l => l.ativo.toUpperCase()))];
-    if (sims.length) tarefas.push(M.idsCripto(sims).then(async ids => { const precos = {}; for (const s of sims) if (ids[s]) { const r = marca(await M.historicoCripto(ids[s]).catch(e => { erros.push(e.message); return null; })); if (r) precos[s] = r.v; } V.mk.precos = precos; }));
+    if (sims.length) tarefas.push(M.idsCripto(sims).then(async ids => { const precos = {}; for (const s of sims) if (ids[s]) { const r = marca(await M.historicoCripto(ids[s]).catch(e => { erros.push(e.message); return null; })); if (r) precos['cripto|' + s] = r.v; } V.mkC = precos; juntarPrecos(); }));
+    tarefas.push(carregarBolsa(marca));
     if (V.tela === 'mercado') tarefas.push(carregarTelaMercado(marca));
     await Promise.all(tarefas.map(p => p.catch(e => erros.push(String(e.message || e)))));
   } finally { V.mkBuscando = false; V.mkErro = erros[0] || ''; desenha(); }
+}
+// preços da bolsa: ativos da carteira, os acompanhados e o Ibovespa
+const tickersBolsa = () => [...new Set([...V.l.filter(l => BOLSA.has(l.tipo)).map(l => l.ativo.toUpperCase()), ...Object.entries(V.metas).filter(([k, v]) => k.startsWith('seguirb:') && v > 0).map(([k]) => k.slice(8)), '^BVSP'])];
+function juntarPrecos() { V.mk.precos = { ...(V.mkB || {}), ...(V.mkC || {}) }; }
+async function carregarBolsa(marca = r => r) {
+  const h = X.hoje(), r = marca(await M.bolsa(X.db, tickersBolsa(), maisMes(h.slice(0, 7), -13) + '-01'));
+  V.bolsa = r.v.cotacoes; V.bolsaErros = r.v.erros; V.mkT = Math.max(V.mkT || 0, r.t);
+  const b = {};
+  for (const l of V.l) { const a = l.ativo.toUpperCase(), c = V.bolsa[a]; if (!BOLSA.has(l.tipo) || !c) continue;
+    const hist = c.hist.filter(x => x[0] < h); b[l.tipo + '|' + a] = [...hist, [h, c.preco]]; }
+  V.mkB = b; juntarPrecos();
 }
 async function carregarTelaMercado(marca = r => r) {
   const seguidas = Object.entries(V.metas).filter(([k, v]) => k.startsWith('seguir:') && v > 0).map(([k]) => k.slice(7));
@@ -250,7 +271,7 @@ function formulario(l = {}) {
   // compra: repete o % do CDI do mesmo ativo e, na cripto, traz o preço de agora
   const sugerirMais = () => { if (!novo || f.op.value !== 'compra') return; const a = f.ativo.value.trim().toUpperCase();
     if (val() && f.indice && !f.indice.value) { const ult = recentes(V.l.filter(x => x.op === 'compra' && x.tipo === f.tipo.value && x.ativo.toUpperCase() === a && x.indice)).at(0); if (ult) f.indice.value = digita(ult.indice); }
-    if (f.tipo.value === 'cripto' && f.preco && !f.preco.value) { const h = V.mk.precos?.[a] || V.mkPreco?.[a]; const pr = Array.isArray(h) ? h.at(-1)?.[1] : h; if (pr) { f.preco.value = digita(Math.round(pr * 100) / 100); total(); } } };
+    if ((f.tipo.value === 'cripto' || BOLSA.has(f.tipo.value)) && f.preco && !f.preco.value) { const h = V.mk.precos?.[f.tipo.value + '|' + a] || (f.tipo.value === 'cripto' ? V.mkPreco?.[a] : V.bolsa?.[a]?.preco); const pr = Array.isArray(h) ? h.at(-1)?.[1] : h; if (pr) { f.preco.value = digita(Math.round(pr * 100) / 100); total(); } } };
   campos(); sugerir(); sugerirMais(); f.ativo.addEventListener('change', sugerirMais);
   f.addEventListener('change', e => { if (['op', 'tipo'].includes(e.target.name)) campos(); if (e.target.name !== 'quantidade') sugerir(); });
   f.addEventListener('input', e => { if (e.target.name === 'quantidade') f.dataset.qmao = 1; total(); });
@@ -274,9 +295,16 @@ function formMetas(prov) {
 }
 function verAtivo(k) {
   const p = pos().find(x => x.k === k); if (!p) return; const val = PELO_VALOR.has(p.tipo), t = totais([p]); V.ativo = p;
-  const fonte = p.pct ? `Rende ${fm(p.pct, 0)}% do CDI: atualizado sozinho até ${dt(p.dPreco)} (valor bruto, antes do IR).` : p.tipo === 'cripto' && V.mk.precos?.[p.ativo.toUpperCase()] ? 'Preço atualizado sozinho (CoinGecko).' : 'Preço pelo último valor lançado. Para mudar, use "Atualizar valor".';
+  const fonte = p.pct ? `Rende ${fm(p.pct, 0)}% do CDI: atualizado sozinho até ${dt(p.dPreco)} (valor bruto, antes do IR).` : V.mk.precos?.[p.tipo + '|' + p.ativo.toUpperCase()] ? `Preço atualizado sozinho (${p.tipo === 'cripto' ? 'CoinGecko' : 'brapi, com atraso de alguns minutos'}).` : 'Preço pelo último valor lançado. Para mudar, use "Atualizar valor".';
   folha(p.ativo, `<div class="iv-det"><p class="iv-cinza">${fonte}</p><table class="iv-tab">${[...(val ? [] : [['Quantidade', qt(p.q)], ['Preço médio', R(p.pm)], ['Preço atual', R(p.preco)]]), ['Valor aplicado', R(p.custo)], ['Valor atual', `<b>${R(p.saldo)}</b>`], ['Ganho de capital', `<span class="${cor(t.capital)}">${R(t.capital)}</span>`], ['Proventos', R(p.proventos)], ['Rentabilidade', selo(t.rentab, true)]].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>
     <div class="iv-acoes">${Object.entries(OPS).map(([o, x]) => `<button class="iv-claro" data-iv="novo-op" data-v="${o}">${x}</button>`).join('')}</div><ul class="iv-lista">${meusLanc().filter(l => chave(l) === k).map(linhaLanc).join('')}</ul></div>`);
+}
+const tipoDe = (t, tipo) => /^[A-Z]{4}3[45]$/.test(t) ? 'exterior' : tipo === 'fund' ? (/11$/.test(t) ? 'fiis' : 'etf') : 'acoes';
+async function verPapel(t, info) {
+  let c = V.bolsa?.[t];
+  if (!c) { folha(t, '<div class="iv-det"><p class="iv-cinza">Buscando cotação…</p></div>'); try { const r = await X.db.cotacoes({ tickers: [t] }); c = r.cotacoes?.[t]; if (!c) throw new Error(r.erros?.[t] || 'não encontrado'); } catch (e) { folha(t, `<div class="iv-det"><p class="iv-cinza">Não consegui buscar ${esc(t)}: ${esc(e.message || e)}</p></div>`); return; } }
+  V.papel = c; const tp = V.l.find(l => BOLSA.has(l.tipo) && l.ativo.toUpperCase() === t)?.tipo || tipoDe(t, info?.tipo), segue = +V.metas['seguirb:' + t] > 0;
+  folha(`${t} · ${c.nome}`, `<div class="iv-det"><p class="iv-preco"><b>${R(c.preco)}</b> ${pct(c.variacao || 0)} <small>hoje</small></p><div class="iv-gr" data-gr="papel"></div><footer><button class="iv-claro" data-iv="seguirb" data-v="${esc(t)}">${segue ? 'Deixar de acompanhar' : 'Acompanhar'}</button><button class="iv-escuro" data-iv="comprar-papel" data-v="${esc(t)}" data-tipo="${tp}">${svg(IC.mais)}Adicionar compra</button></footer></div>`); graficos();
 }
 async function verMoeda(id) {
   const c = [...(V.cripto?.minhas || []), ...(V.cripto?.top || []), ...(V.busca || [])].find(x => x.id === id) || { id, nome: id, simbolo: '' };
@@ -321,13 +349,16 @@ function clique(e) {
     case 'seguir': { const on = +V.metas['seguir:' + v] > 0; V.metas['seguir:' + v] = on ? 0 : 1; X.db.investMetaSalvar([{ chave: 'seguir:' + v, valor: on ? 0 : 1 }]).then(() => carregarTelaMercado()).then(desenha).catch(er => X.toast('Erro: ' + (er.message || er), 5000)); desenha(); break; }
     case 'moeda': verMoeda(v); break;
     case 'comprar-cripto': formulario({ op: 'compra', tipo: 'cripto', ativo: v }); break;
+    case 'papel': verPapel(v, (V.bbRes || []).find(x => x.ticker === v)); break;
+    case 'comprar-papel': formulario({ op: 'compra', tipo: b.dataset.tipo, ativo: v }); break;
+    case 'seguirb': { const on = +V.metas['seguirb:' + v] > 0; V.metas['seguirb:' + v] = on ? 0 : 1; fechar(); desenha(); X.db.investMetaSalvar([{ chave: 'seguirb:' + v, valor: on ? 0 : 1 }]).then(() => carregarBolsa()).then(desenha).catch(er => X.toast('Erro: ' + (er.message || er), 5000)); break; }
     case 'fechar': fechar(); break;
   }
 }
 /** Abre a interface de investimentos. ctx: { S, db, oculto, alternarOlho, sair, toast, ask, hoje, modulos } */
 export function abrirInvest(ctx) {
   X = ctx;
-  V ||= { q: '', qTxt: '', recolhidos: new Set(JSON.parse(localStorage.getItem('invest-recolhidos') || '["mercado:CDI mês a mês","mercado:Ações, FIIs e ETFs"]')), mk: { cdi: [], precos: {} }, tela: 'resumo', dono: '', periodo: '12', tEvol: '', tRosca: '', pMod: 'mes', pPer: '12', pTipo: '', pAtivo: '', hSt: 'pagos', hTipo: '', hAtivo: '', mAno: '', mTipo: '', mAtivo: '', ord: ['data', -1], provTodos: false, abertos: new Set(['acoes']), metas: {}, l: null, erro: '' };
+  V ||= { q: '', qTxt: '', recolhidos: new Set(JSON.parse(localStorage.getItem('invest-recolhidos') || '["mercado:CDI mês a mês"]')), mk: { cdi: [], precos: {} }, tela: 'resumo', dono: '', periodo: '12', tEvol: '', tRosca: '', pMod: 'mes', pPer: '12', pTipo: '', pAtivo: '', hSt: 'pagos', hTipo: '', hAtivo: '', mAno: '', mTipo: '', mAtivo: '', ord: ['data', -1], provTodos: false, abertos: new Set(['acoes']), metas: {}, l: null, erro: '' };
   document.body.className = 'iv' + (localStorage.getItem('invest-noite') ? ' noite' : '');
   document.body.innerHTML = `<header class="iv-top">${ctx.modulos}<div class="iv-ac"><label class="iv-cart"><select data-ivs="dono" aria-label="Carteira"><option value="">Carteira da casa</option>${ctx.S.members.map(m => `<option value="${m.id}" ${m.id === V.dono ? 'selected' : ''}>Carteira ${esc(m.name)}</option>`).join('')}</select></label><button data-iv="olho" class="iv-olho" aria-label="Esconder ou mostrar valores"></button><button data-iv="lua" aria-label="Modo escuro">${svg(IC.lua)}</button></div></header>
   <div class="iv-nav"><nav>${TABS.map(([k, t]) => `<button data-iv="tela" data-v="${k}">${svg(IC[k])}${t}</button>`).join('')}</nav><button class="iv-lupa" data-iv="lupa" aria-label="Pesquisar">${svg(IC.lupa)}</button><button class="iv-escuro iv-add" data-iv="novo" data-v="">${svg(IC.mais)}<span>Adicionar Lançamento</span></button></div>
@@ -339,6 +370,9 @@ export function abrirInvest(ctx) {
     document.addEventListener('change', e => { const k = e.target.dataset?.ivs; if (k) { V[k] = e.target.value; desenha(); } });
     let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(graficos, 120); });
     let tq; document.addEventListener('input', e => { if (e.target.id !== 'iv-q') return; V.qTxt = e.target.value; clearTimeout(tq); tq = setTimeout(() => { V.q = V.qTxt.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); desenha(); }, 250); });
+    let tbb; document.addEventListener('input', e => { if (e.target.id !== 'iv-bb') return; V.bb = e.target.value.trim(); clearTimeout(tbb); const out = $('#iv-bbres');
+      if (V.bb.length < 2) { out.innerHTML = ''; return; }
+      tbb = setTimeout(async () => { try { V.bbRes = await M.buscaBolsa(X.db, V.bb); out.innerHTML = `<ul class="iv-lista">${V.bbRes.map(a => `<li data-iv="papel" data-v="${esc(a.ticker)}">${a.logo ? `<img src="${esc(a.logo)}" alt="" width="24" height="24">` : ''}<span class="iv-nm"><b>${esc(a.ticker)}</b><small>${esc(a.nome)}</small></span><span class="iv-vl"><b>${R(a.preco)}</b>${pct(a.variacao || 0)}</span></li>`).join('') || '<li>Nenhum ativo encontrado.</li>'}</ul>`; } catch (er) { out.innerHTML = `<p class="iv-cinza">Não consegui buscar agora: ${esc(er.message || er)}</p>`; } }, 400); });
     let tb; document.addEventListener('input', e => { if (e.target.id !== 'iv-bc') return; V.bc = e.target.value.trim(); clearTimeout(tb); const out = $('#iv-bres');
       if (V.bc.length < 2) { out.innerHTML = ''; return; }
       tb = setTimeout(async () => { try { V.busca = await M.buscaCripto(V.bc); out.innerHTML = `<ul class="iv-lista">${V.busca.map(c => `<li data-iv="moeda" data-v="${esc(c.id)}"><img src="${esc(c.img)}" alt="" width="24" height="24"><span class="iv-nm"><b>${esc(c.nome)}</b><small>${esc(c.simbolo)}</small></span></li>`).join('') || '<li>Nenhuma moeda encontrada.</li>'}</ul>`; } catch { out.innerHTML = '<p class="iv-cinza">Não consegui buscar agora.</p>'; } }, 400); });

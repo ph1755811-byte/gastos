@@ -67,6 +67,19 @@ class SupaDB {
   }
   // módulo Investimentos
   async investLanc() { return this.all('invest_lanc'); }
+  async cotacoes(body) {
+    const { data } = await this.c.auth.getSession();
+    const r = await fetch(`${CONFIG.SUPABASE_URL.replace(/\/$/, '')}/functions/v1/cotacoes`, {
+      method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}`, apikey: CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.erro || `cotações: falha ${r.status}`);
+    return j;
+  }
+  async investPrecos(tickers, desde) {
+    const out = [];
+    for (let i = 0; ; i += 1000) { const d = this.ok(await this.c.from('invest_preco').select('ticker,data,preco').in('ticker', tickers).gte('data', desde).order('data').range(i, i + 999)); out.push(...d); if (d.length < 1000) break; }
+    return out;
+  }
   async investMetas() { return this.ok(await this.c.from('invest_meta').select('chave,valor').eq('household_id', this.hid)); }
   async investMetaSalvar(rows) { this.ok(await this.c.from('invest_meta').upsert(rows.map(r => ({ ...r, household_id: this.hid })), { onConflict: 'household_id,chave' })); }
   async insert(table, rows) {
@@ -145,6 +158,8 @@ class LocalDB {
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* sem armazenamento: fica só na memória */ } }
   async user() { return { id: this.s.members[0].id }; }
   async investLanc() { return structuredClone(this.s.invest_lanc ||= []); }
+  async cotacoes() { throw new Error('cotações da bolsa só no app com login'); }
+  async investPrecos() { return []; }
   async investMetas() { return Object.entries(this.s.invest_meta || {}).map(([chave, valor]) => ({ chave, valor })); }
   async investMetaSalvar(rows) { this.s.invest_meta ||= {}; for (const r of rows) this.s.invest_meta[r.chave] = r.valor; this.save(); }
   async resetSenha() {}
