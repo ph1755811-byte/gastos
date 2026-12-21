@@ -1308,7 +1308,8 @@ function quoteForm(q = {}, projectId) {
 async function reprogramQuote(q, reprogramar = false) {
   const p = L.quoteProgress(q, S.transactions);
   for (const t of p.ligados.filter(t => t.status === 'previsto')) await db.remove('transactions', t.id);
-  const pagas = p.ligados.filter(t => t.status !== 'previsto' && t.installment).length;
+  // só as parcelas deste plano; parcela de compra no cartão ligada ao orçamento abate o valor, mas não conta como parcela paga
+  const pagas = p.ligados.filter(t => t.status !== 'previsto' && t.installment && t.source === 'orcamento').length;
   const rows = L.quoteSchedule(q, p.pago, L.todayISO(), { pagas, reprogramar });
   if (rows.length) await db.insert('transactions', rows);
   await reload();
