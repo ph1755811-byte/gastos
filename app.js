@@ -1150,9 +1150,26 @@ function viewPagar() {
   <p class="small muted pad">Contas de outras pessoas da casa aparecem em "Da casa". Ao pagar, se o pagamento aparecer no extrato importado, ele é conciliado automaticamente.</p>`;
 }
 
+/** Uma semana (segunda a domingo): só o que entra e o que sai nela, sem saldo. */
+function fluxoSemana(cf, today, fim, comEst) {
+  const atual = L.inicioSemana(today), ult = L.inicioSemana(fim);
+  let seg = S.fluxoSem || atual; if (seg < atual) seg = atual; if (seg > ult) seg = ult;
+  S.fluxoSem = seg;
+  const dom = L.addDays(seg, 6), its = cf.eventos.map((e, i) => ({ e, i })).filter(x => x.e.date >= seg && x.e.date <= dom);
+  const li = ({ e, i }) => `<li data-action="fluxo-abrir" data-v="${i}" class="${e.tipo === 'estimativa' ? 'est' : ''}"><span>${esc(e.description)}<br><small class="${e.atrasado ? 'neg' : 'muted'}">${e.atrasado ? `${L.fmtDate(e.original)} · vencido` : e.tipo === 'estimativa' && e.base === 'conta' ? 'ao longo da semana' : `${DIAS_SEM[(L.diffDays(e.date, seg) + 1) % 7]} ${L.fmtDate(e.date)}`}</small></span><b class="${e.amount < 0 ? 'neg' : 'pos'}">${money(Math.abs(e.amount))}</b></li>`;
+  const bloco = (tit, l, cls) => `<section class="card"><div class="row"><h3>${tit}</h3><b class="${cls}">${money(Math.abs(sum(l.map(x => x.e.amount))))}</b></div><ul class="list">${l.map(li).join('') || '<li class="muted">Nada nesta semana.</li>'}</ul></section>`;
+  return `<div class="monthnav"><button data-action="fluxo-sem" data-v="-7" aria-label="Semana anterior" ${seg <= atual ? 'disabled' : ''}>‹</button><b style="text-transform:none">${L.fmtDate(seg)} a ${L.fmtDate(dom)}${seg === atual ? ' · esta semana' : ''}</b><button data-action="fluxo-sem" data-v="7" aria-label="Próxima semana" ${seg >= ult ? 'disabled' : ''}>›</button></div>
+  ${seg !== atual ? '<button class="ghost small voltar-mes" data-action="fluxo-sem" data-v="0">Voltar para esta semana</button>' : ''}
+  ${bloco('Entra', its.filter(x => x.e.amount > 0), 'pos')}
+  ${bloco('Sai', its.filter(x => x.e.amount < 0), 'neg')}
+  <div class="chips"><button data-action="fluxo-estim" class="${comEst ? 'on' : ''}">${comEst ? '✓ ' : ''}Com gastos do dia a dia</button></div>
+  <p class="small muted pad">${seg === atual ? 'Só o que ainda falta entrar e sair até domingo. ' : ''}${comEst ? 'Os gastos do dia a dia são uma estimativa pela média dos últimos 90 dias. ' : ''}Toque numa linha para abrir os lançamentos.</p>`;
+}
+
 function viewFluxo() {
-  // "3 meses" = o resto deste mês + os 3 seguintes
-  const today = L.todayISO(), { saldo, ev, fim } = fluxoEventos(S.fluxoMeses + 1);
+  // "3 meses" = o resto deste mês + os 3 seguintes; por semana dá para andar até 12 meses
+  const semana = S.fluxoVer !== 'mes';
+  const today = L.todayISO(), { saldo, ev, fim } = fluxoEventos((semana ? 12 : S.fluxoMeses) + 1);
   // lançamentos já marcados como pagos/recebidos, mas com data futura: entram no dia deles
   const contaIds = new Set(scopeAccounts().filter(a => a.kind === 'conta').map(a => a.id));
   for (const t of S.transactions) if (contaIds.has(t.account_id) && t.status !== 'previsto' && t.date > today && t.date <= fim)
@@ -1161,7 +1178,9 @@ function viewFluxo() {
   const cf = L.cashFlow(saldo, comEst ? [...ev, ...est.ev] : ev, today, fim);
   S._fluxo = { cf, est };
   const n0 = v => money(v).replace(/R\$\s?/, '');
-  return `<div class="chips">${[3, 6, 12].map(n => `<button data-action="fluxo-meses" data-v="${n}" class="${S.fluxoMeses === n ? 'on' : ''}">${n} meses</button>`).join('')}
+  const ver = `<div class="chips">${[['semana', 'Por semana'], ['mes', 'Por mês']].map(([k, n]) => `<button data-action="fluxo-ver" data-v="${k}" class="${(k === 'semana') === semana ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+  if (semana) return ver + fluxoSemana(cf, today, fim, comEst);
+  return `${ver}<div class="chips">${[3, 6, 12].map(n => `<button data-action="fluxo-meses" data-v="${n}" class="${S.fluxoMeses === n ? 'on' : ''}">${n} meses</button>`).join('')}
     <button data-action="fluxo-estim" class="${comEst ? 'on' : ''}">${comEst ? '✓ ' : ''}Com gastos do dia a dia</button></div>
   ${est.media > 0 ? `<p class="small muted pad">${comEst ? `Inclui uma estimativa de <b>${money(est.media)}/mês</b> de gastos do dia a dia (média dos últimos 90 dias, sem fixos, parcelados, obras, empréstimos, juros e compras únicas acima de R$ 1.000): na conta, por semana; no cartão, na fatura.` : 'Só o que está agendado: fixos, contas, faturas e empréstimos. Os gastos do dia a dia ainda não lançados ficam de fora.'}</p>` : ''}
   <section class="grid2">
@@ -2042,6 +2061,8 @@ function onClick(e) {
     case 'close': closeModal(); break;
     case 'convite': conviteModal(); break;
     case 'agenda': S.view = 'agenda'; S.agenda = v; render(); scrollTo(0, 0); break;
+    case 'fluxo-ver': S.fluxoVer = v; render(); break;
+    case 'fluxo-sem': S.fluxoSem = +v ? L.addDays(S.fluxoSem || L.inicioSemana(L.todayISO()), +v) : null; render(); break;
     case 'fluxo-abrir': fluxoAbrir(+v); break;
     case 'fluxo-mes': fluxoMes(v); break;
     case 'fluxo-meses': S.fluxoMeses = +v; render(); break;

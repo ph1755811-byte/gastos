@@ -431,21 +431,22 @@ export function gastoVariavelMensal(txs, tipoConta, today, { dias = 90, fixos = 
   return out;
 }
 
+/** Segunda-feira da semana de uma data. */
+export function inicioSemana(iso) { const { y, m, d } = parseISO(iso); return addDays(iso, -((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7)); }
+
 /**
- * Reparte a estimativa mensal da conta por semana (1–7, 8–14, 15–21, 22–28, 29–fim), só nos dias depois de hoje.
+ * Reparte a estimativa mensal da conta por semana (segunda a domingo, cortada na virada do mês), só nos dias depois de hoje.
  * agendado: { 'AAAA-MM': valor } já lançado no mês (conta de luz, celular…), que sai da estimativa para não contar 2x.
  */
 export function estimativaSemanal(mensal, today, fim, agendado = {}) {
   const out = [];
   if (!(mensal > 0)) return out;
   for (let mk = monthKey(today); mk <= monthKey(fim); mk = addMonthKey(mk, 1)) {
-    const ult = parseISO(dayInMonth(mk, 31)).d, sem = [];
-    for (const [a, b] of [[1, 7], [8, 14], [15, 21], [22, 28], [29, ult]]) {
-      if (a > ult) continue;
-      let ini = dayInMonth(mk, a); const f = dayInMonth(mk, b);
-      if (ini <= today) ini = addDays(today, 1);
-      if (ini > f || f > fim) continue;
-      sem.push({ de: ini, date: f, dias: diffDays(f, ini) + 1 });
+    const ult = parseISO(dayInMonth(mk, 31)).d, fimMes = dayInMonth(mk, 31), sem = [];
+    for (let ini = dayInMonth(mk, 1); ini <= fimMes;) {
+      const dom = addDays(inicioSemana(ini), 6), f = dom < fimMes ? dom : fimMes, de = ini <= today ? addDays(today, 1) : ini;
+      if (de <= f && f <= fim) sem.push({ de, date: f, dias: diffDays(f, de) + 1 });
+      ini = addDays(f, 1);
     }
     const nd = sem.reduce((s, x) => s + x.dias, 0), bruto = mensal * nd / ult, liquido = Math.max(0, bruto - (agendado[mk] || 0));
     for (const s of sem) { const v = round2(liquido * s.dias / nd); if (v > 0) out.push({ ...s, amount: -v }); }
