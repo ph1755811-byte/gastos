@@ -65,6 +65,10 @@ class SupaDB {
     const faturas = await this.c.from('faturas_banco').select('account_id,vence,fecha,total').eq('household_id', this.hid).then(r => r.error ? [] : r.data.map(fixNum), () => []);
     return { loans, faturas, accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum), quotes: quotes.map(fixNum), budgets: budgets.map(fixNum), categories, members };
   }
+  // módulo Investimentos
+  async investLanc() { return this.all('invest_lanc'); }
+  async investMetas() { return this.ok(await this.c.from('invest_meta').select('chave,valor').eq('household_id', this.hid)); }
+  async investMetaSalvar(rows) { this.ok(await this.c.from('invest_meta').upsert(rows.map(r => ({ ...r, household_id: this.hid })), { onConflict: 'household_id,chave' })); }
   async insert(table, rows) {
     rows = (Array.isArray(rows) ? rows : [rows]).map(r => ({ ...r, household_id: this.hid }));
     return this.ok(await this.c.from(table).insert(rows).select());
@@ -127,18 +131,22 @@ class LocalDB {
     if (!this.s) this.reset();
     this.s.projects ||= [];
     this.s.quotes ||= [];
+    this.s.invest_lanc ||= [];
   }
   reset() {
     const hid = uuid(), me = uuid(), esposa = uuid();
     this.s = {
       household: { id: hid, admin_id: me, name: 'Nossa casa', invite_code: 'DEMO1234' },
       members: [{ id: me, household_id: hid, name: 'Você', ingest_token: 'demo' }, { id: esposa, household_id: hid, name: 'Esposa', ingest_token: 'demo2' }],
-      accounts: [], transactions: [], recurring: [], rules: [], projects: [], quotes: [], budgets: [], categories: [],
+      accounts: [], transactions: [], recurring: [], rules: [], projects: [], quotes: [], budgets: [], categories: [], invest_lanc: [],
     };
     this.save();
   }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* sem armazenamento: fica só na memória */ } }
   async user() { return { id: this.s.members[0].id }; }
+  async investLanc() { return structuredClone(this.s.invest_lanc ||= []); }
+  async investMetas() { return Object.entries(this.s.invest_meta || {}).map(([chave, valor]) => ({ chave, valor })); }
+  async investMetaSalvar(rows) { this.s.invest_meta ||= {}; for (const r of rows) this.s.invest_meta[r.chave] = r.valor; this.save(); }
   async resetSenha() {}
   async novaSenha() {}
   async signOut() {}

@@ -289,10 +289,10 @@ const OLHO = ['<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circ
 const svg = (d, vb = '0 0 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
 const TABS = [['inicio', 'Início'], ['lancamentos', 'Extrato'], ['conciliar', 'Conciliar'], ['agenda', 'Contas'], ['orcamentos', 'Orçamentos'], ['fechamento', 'Fechamento'], ['mais', 'Mais']];
 const ICONE_CASA = svg('<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16"/><path d="M15 10h4a1 1 0 0 1 1 1v10"/><path d="M2.5 21h19"/><path d="M7.5 8h1.5M10.5 8H12M7.5 11.5h1.5M10.5 11.5H12M7.5 15h1.5M10.5 15H12M17.5 14h.01M17.5 17h.01"/><path d="M8.5 21v-2.5h3V21"/>');
-/** Os dois módulos no topo (Investimentos ainda é prévia, com dados de exemplo). */
+/** Os dois módulos no topo. */
 const modulos = on => `<div class="mods"><button data-action="mod-casa" data-iv="sair" class="${on === 'casa' ? 'on' : ''}"><span class="brand-ico">${ICONE_CASA}</span>${esc(S.household.name)}</button><button data-action="mod-invest" class="${on === 'invest' ? 'on' : ''}"><span class="brand-ico">${ICONE_INVEST}</span>Investimentos</button></div>`;
 function abrirModuloInvest() {
-  abrirInvest({ S, eu: S.members.findIndex(m => m.id === me()), oculto: () => S.ocultar, hoje: L.todayISO, toast, modulos: modulos('invest'),
+  abrirInvest({ S, db, ask, oculto: () => S.ocultar, hoje: L.todayISO, toast, modulos: modulos('invest'),
     alternarOlho: () => { S.ocultar = !S.ocultar; localStorage.setItem('ocultar-valores', S.ocultar ? '1' : ''); }, sair: () => { renderShell(); render(); scrollTo(0, 0); } });
 }
 function renderShell() {
