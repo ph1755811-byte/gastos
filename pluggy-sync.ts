@@ -369,6 +369,13 @@ async function transacoes(apiKey, accountId, de, ate) {
   return out;
 }
 
+/** Fatura oficial do banco (Pluggy /bills) -> linha da tabela faturas_banco. */
+export function converterFatura(b) {
+  const vence = dataBR(b.dueDate);
+  if (!b.id || !vence || b.totalAmount == null || Number.isNaN(Number(b.totalAmount))) return null;
+  return { external_id: `pluggy:${b.id}`, vence, fecha: dataBR(b.billClosingDate), total: round2(b.totalAmount) };
+}
+
 async function sincronizarPessoa(sql, link) {
   const [seg] = await sql`select decrypted_secret from vault.decrypted_secrets where id = ${link.secret_id}`;
   if (!seg) throw new Error('Client Secret não encontrado');
@@ -463,10 +470,25 @@ async function sincronizarPessoa(sql, link) {
     } catch (e) { avisos.push('Empréstimos: ' + e.message); }
   }
 
+  // faturas oficiais do cartão (só as fechadas; o banco nem sempre entrega)
+  let nFat = 0;
+  for (const pa of contasPluggy) {
+    const appId = mapa[pa.id];
+    if (pa.type !== 'CREDIT' || !appId || !minhas.some((a) => a.id === appId)) continue;
+    try {
+      const fs = ((await pluggy(`/bills?accountId=${encodeURIComponent(pa.id)}`, apiKey)).results || []).map(converterFatura).filter(Boolean);
+      for (const f of fs) {
+        const linha = { ...f, account_id: appId, household_id: link.household_id, atualizado: new Date() };
+        await sql`insert into faturas_banco ${sql(linha)} on conflict (external_id) do update set ${sql(linha, 'account_id', 'vence', 'fecha', 'total', 'atualizado')}`;
+      }
+      nFat += fs.length;
+    } catch (e) { avisos.push('Faturas do cartão: ' + e.message); }
+  }
+
   const semVinculo = contasPluggy.filter((pa) => !mapa[pa.id]).length;
   const bancoTxt = bancoEm ? `Meu Pluggy atualizou o banco em ${new Date(bancoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}` : '';
   const status = [`${novos} novo(s), ${conciliados} conciliado(s) com o que já existia`, bancoTxt,
-    criados.length ? `cartão criado no app: ${criados.join(', ')}` : '', nEmp ? `${nEmp} empréstimo(s) em andamento` : '', semVinculo ? `${semVinculo} conta(s) do banco sem vínculo — escolha em Mais → Open Finance` : '', ...avisos].filter(Boolean).join(' · ');
+    criados.length ? `cartão criado no app: ${criados.join(', ')}` : '', nEmp ? `${nEmp} empréstimo(s) em andamento` : '', nFat ? `${nFat} fatura(s) oficial(is) do banco` : '', semVinculo ? `${semVinculo} conta(s) do banco sem vínculo — escolha em Mais → Open Finance` : '', ...avisos].filter(Boolean).join(' · ');
   if (avisos.length && !contasPluggy.length)
     await sql`update pluggy_links set accounts = ${sql.json(contasPluggy)}, account_map = ${sql.json(mapa)}, last_status = ${status} where member_id = ${link.member_id}`;
   else

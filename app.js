@@ -348,6 +348,9 @@ function invoices(card, extra = []) {
   const today = L.todayISO();
   return [...map.values()].map(i => {
     i.total = L.round2(i.total); i.paid = L.round2(i.paid);
+    // fatura fechada: vale o total que o banco informou (Open Finance); a soma das compras fica para conferir
+    const of = today >= i.closeDate ? L.faturaOficial(S.faturas, card.id, i.dueDate) : null;
+    if (of) { i.soma = i.total; i.total = of.total; i.oficial = true; }
     // faturas que venceram antes do cartão ser cadastrado no app já foram pagas fora dele
     if (card.created_at && i.dueDate < L.todayISO(new Date(card.created_at)) && i.paid < i.total) i.paid = i.total;
     i.remaining = L.round2(i.total - i.paid);
@@ -839,6 +842,14 @@ function viewCartoes() {
     <div class="chips">${ORDENS_CARTAO.map(([k, t]) => `<button data-action="cartao-ordem" data-v="${k}" class="${(S.cardOrdem || 'data') === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>`;
   return filtros + `<div id="cartoes-res">${cartoesResultado(cards)}</div>`;
 }
+/** De onde vem o total da fatura e, na fechada, se a soma das compras bate com o banco. */
+function notaFatura(f, c) {
+  if (f.oficial) {
+    const d = L.round2(f.total - f.soma);
+    return `<small class="muted">✓ total oficial do banco${Math.abs(d) > 0.01 ? ` · compras no app somam ${money(f.soma)} (diferença ${money(d)})` : ' · igual à soma das compras'}</small>`;
+  }
+  return f.items.some(t => t.external_id) ? `<small class="muted">${f.status === 'aberta' ? 'soma das compras que o banco já mandou; o total oficial chega quando a fatura fechar' : 'soma das compras do app'}</small>` : '';
+}
 function cartoesResultado(cards = scopeAccounts().filter(a => a.kind === 'cartao')) {
   const q = normTxt(S.cardBusca || '').trim();
   return cards.map(c => {
@@ -852,7 +863,7 @@ function cartoesResultado(cards = scopeAccounts().filter(a => a.kind === 'cartao
       ${nPend ? `<button class="card banner" data-action="conc-cartao" data-id="${c.id}">${nPend} compra${nPend > 1 ? 's' : ''} deste cartão para conciliar →</button>` : ''}
       <div class="chips scroll">${shown.map(i => `<button data-action="inv" data-card="${c.id}" data-v="${i.key}" class="${i.key === sel.key ? 'on' : ''} st-${i.status}">${L.monthLabel(i.key).split(' ')[0].slice(0, 3)}/${i.key.slice(2, 4)}<br><small>${money(i.total)}</small></button>`).join('')}</div>
       <div class="invhead"><div><small>Fatura de ${L.monthLabel(sel.key)} · <span class="st-${sel.status}">${STATUS_FAT[sel.status]}</span></small>
-        <b>${money(sel.total)}</b><small>fecha ${L.fmtDate(sel.closeDate)} · vence ${L.fmtDate(sel.dueDate)}${sel.paid ? ` · pago ${money(sel.paid)}` : ''}</small></div>
+        <b>${money(sel.total)}</b><small>fecha ${L.fmtDate(sel.closeDate)} · vence ${L.fmtDate(sel.dueDate)}${sel.paid ? ` · pago ${money(sel.paid)}` : ''}</small>${notaFatura(sel, c)}</div>
         ${sel.remaining > 0.01 && podeMexer(c) ? `<button class="primary small" data-action="pay" data-card="${c.id}" data-v="${sel.key}">Pagar</button>` : ''}</div>
       ${q ? (() => { const achou = ordenarCompras(inv.flatMap(i => i.items).filter(t => bateBusca(t, q)));
           return `<p class="small muted">${achou.length} compra${achou.length === 1 ? '' : 's'} com "${esc(S.cardBusca.trim())}" em <b>todas as faturas</b>${achou.length ? ` · total ${money(-sum(achou.map(t => t.amount)))}` : ''}</p>

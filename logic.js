@@ -97,6 +97,11 @@ const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julh
 export const monthLabel = mk => { const [y, m] = mk.split('-').map(Number); return `${MESES[m - 1]} de ${y}`; };
 
 // ---------- fatura do cartão ----------
+/** Fatura oficial do banco ([{ account_id, vence, total }]) desta fatura do app: a de vencimento mais próximo, até 10 dias. */
+export function faturaOficial(faturas, accountId, dueDate) {
+  return (faturas || []).filter(f => f.account_id === accountId && Math.abs(diffDays(f.vence, dueDate)) <= 10)
+    .sort((a, b) => Math.abs(diffDays(a.vence, dueDate)) - Math.abs(diffDays(b.vence, dueDate)))[0] || null;
+}
 /** Em qual fatura cai uma compra. Compras no dia do fechamento ou depois vão para a fatura seguinte (regra do Nubank). */
 export function invoiceFor(iso, closing, due) {
   const { y, m, d } = parseISO(iso);

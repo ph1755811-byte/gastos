@@ -62,7 +62,8 @@ class SupaDB {
       this.c.from('members').select('id,name,household_id').eq('household_id', this.hid).then(r => this.ok(r))]);
     // empréstimos do Open Finance (se a tabela ainda não existir, fica vazio)
     const loans = await this.c.from('loans').select('*').eq('household_id', this.hid).then(r => r.error ? [] : r.data.map(fixNum), () => []);
-    return { loans, accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum), quotes: quotes.map(fixNum), budgets: budgets.map(fixNum), categories, members };
+    const faturas = await this.c.from('faturas_banco').select('account_id,vence,fecha,total').eq('household_id', this.hid).then(r => r.error ? [] : r.data.map(fixNum), () => []);
+    return { loans, faturas, accounts: accounts.map(fixNum), transactions: transactions.map(fixNum), recurring: recurring.map(fixNum), rules, projects: projects.map(fixNum), quotes: quotes.map(fixNum), budgets: budgets.map(fixNum), categories, members };
   }
   async insert(table, rows) {
     rows = (Array.isArray(rows) ? rows : [rows]).map(r => ({ ...r, household_id: this.hid }));
