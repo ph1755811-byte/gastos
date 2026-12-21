@@ -1070,13 +1070,14 @@ function fluxoAbrir(i) {
   for (const t of its) { const c = t.category || 'Sem categoria'; if (!cats.has(c)) cats.set(c, []); cats.get(c).push(t); }
   const lista = [...cats].map(([c, l]) => ({ c, l: l.sort((a, b) => b.date.localeCompare(a.date)), v: sum(l.map(t => t.amount)) })).sort((a, b) => a.v - b.v);
   const naSemana = e.base === 'conta' ? S._fluxo.cf.eventos.filter(x => x.tipo !== 'estimativa' && x.date >= e.de && x.date <= e.date) : [];
+  const pontuais = g.pontuais.filter(t => e.base === 'conta' ? accById(t.account_id)?.kind === 'conta' : t.account_id === e.base);
   const mensal = e.base === 'conta' ? g.conta : g.cartao[e.base];
   openModal(`<h2>${e.base === 'conta' ? `Semana de ${L.fmtDate(e.de)} a ${L.fmtDate(e.date)}` : esc(e.description)}</h2>
     ${naSemana.length ? `<h3 class="sub">Já agendado nesta semana</h3><ul class="list">${naSemana.map(liFluxo).join('')}</ul>` : ''}
     <h3 class="sub">Estimativa: ${money(e.amount)}</h3>
     <p class="small muted">Esses dias ainda não aconteceram. O valor vem da média de <b>${money(mensal)}/mês</b> dos gastos de ${L.fmtDate(g.de)} a ${L.fmtDate(g.ate)}${e.base === 'conta' ? ', menos as contas já agendadas no mês' : ''}. Toque numa categoria para ver os lançamentos.</p>
     ${lista.map(x => `<details class="fl-cat"><summary><span>${esc(x.c)} <small class="muted">${x.l.length}</small></span><b>${money(x.v)}</b></summary><ul class="list">${x.l.map(liFluxo).join('')}</ul></details>`).join('')}
-    ${g.pontuais.length ? `<h3 class="sub">Fora da média <small class="muted">(compra única de ${money(L.GASTO_PONTUAL)} ou mais)</small></h3><ul class="list">${g.pontuais.map(liFluxo).join('')}</ul>` : ''}`);
+    ${pontuais.length ? `<h3 class="sub">Fora da média <small class="muted">(compra única de ${money(L.GASTO_PONTUAL)} ou mais)</small></h3><ul class="list">${pontuais.map(liFluxo).join('')}</ul>` : ''}`);
 }
 const liFluxo = t => `<li ${t.id ? `data-action="edit" data-id="${t.id}"` : ''}><span>${L.fmtDate(t.date)} · ${esc(tituloLanc(t.description).t)}${t.category ? `<br><small class="muted">${esc(t.category)}</small>` : ''}</span><b class="${t.amount < 0 ? 'neg' : 'pos'}">${money(t.amount)}</b></li>`;
 function fluxoMes(mk) {
