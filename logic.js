@@ -596,15 +596,20 @@ export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto,
 /**
  * Fluxo de caixa projetado. eventos: [{date, amount, description, ...}].
  * Vencidos e não pagos entram na data de hoje. No mesmo dia, saídas antes das entradas (visão conservadora).
+ * realizados: o que já passou pelas contas neste mês; o mês atual sai inteiro (saldo do dia 1º + já feito + previsto).
  */
-export function cashFlow(saldoInicial, eventos, today, fim = null) {
+export function cashFlow(saldoInicial, eventos, today, fim = null, realizados = []) {
   const ev = eventos.map(e => ({ ...e, original: e.date, atrasado: e.date < today, date: e.date < today ? today : e.date }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.amount - b.amount);
   let s = round2(saldoInicial), menor = { saldo: s, date: today };
   const meses = new Map();
   const abrir = mk => { if (!meses.has(mk)) meses.set(mk, { mk, saldoInicial: s, entradas: 0, saidas: 0, saldoFinal: s }); return meses.get(mk); };
   let cur = monthKey(today);
-  if (fim) abrir(cur);
+  if (fim || realizados.length) {
+    const m = abrir(cur);
+    for (const t of realizados) if (t.amount > 0) m.entradas = round2(m.entradas + t.amount); else m.saidas = round2(m.saidas + t.amount);
+    m.saldoInicial = round2(s - m.entradas - m.saidas);
+  }
   for (const e of ev) {
     if (fim) while (cur < monthKey(e.date)) { cur = addMonthKey(cur, 1); abrir(cur); }
     const m = abrir(monthKey(e.date));
