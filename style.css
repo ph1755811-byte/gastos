@@ -539,3 +539,12 @@ html, body { overflow-x: clip; }
 .chips .chip-cartao { color: #6a0bb0; border-color: rgba(130, 10, 209, .35); background: rgba(130, 10, 209, .07); margin-left: .35rem; }
 .chips .chip-cartao.on { background: #820ad1; color: #fff; border-color: transparent; }
 .dup-par { border-top: 1px solid var(--line); padding-top: .4rem; margin-top: .4rem; }
+.fech-tbl tr.vis th, .fech-tbl tr.vis td { color: var(--muted); font-style: italic; }
+
+/* fluxo de caixa: linhas abrem os lançamentos */
+.tbl tr[data-action] { cursor: pointer; }
+.fl-mes td:nth-child(n+2), .fl-mes th:nth-child(n+2) { text-align: right; white-space: nowrap; }
+.fl-mes { font-size: .74rem; }
+.fl-mes th { white-space: normal !important; vertical-align: bottom; }
+.fl-cat { border-bottom: 1px solid var(--line); }
+.fl-cat summary { display: flex; justify-content: space-between; gap: .5rem; padding: .6rem 0; cursor: pointer; }

@@ -383,29 +383,73 @@ export function parcelasEmprestimo(loans, fim, pagos = []) {
 }
 
 /**
- * Gasto do dia a dia por mês (mediana dos `meses` meses completos anteriores, para um mês fora da curva não
- * puxar a conta), para estimar o que ainda não está agendado. Fica de fora o que o fluxo já projeta ou que é
- * pontual: fixos, obras e orçamentos, contas agendadas, compras parceladas, empréstimos e o que não é gasto
- * (transferência, fatura, investimento).
- * tipoConta(account_id) -> 'conta' | 'cartao' | outro. Devolve { conta: valor, cartao: { [account_id]: valor } }.
+ * Gasto do dia a dia por mês (30 dias), pela média dos últimos `dias` dias completos, para estimar o que ainda não
+ * está agendado. Se o banco só tem histórico mais curto, divide pelos dias que existem (mês pela metade não conta
+ * como mês cheio). Dinheiro que voltou na mesma categoria (estorno, coleta) abate o gasto.
+ * Fica de fora o que o fluxo já projeta ou que é pontual: fixos (ligados ou de mesma categoria e valor parecido),
+ * obras, compras parceladas, empréstimos, juros e multas, o que não é gasto (transferência, fatura, investimento)
+ * e compra única de R$ 1.000 ou mais que não se repetiu em outro mês.
+ * tipoConta(account_id) -> 'conta' | 'cartao' | outro.
+ * Devolve { conta: valor, cartao: { [id]: valor }, itens: { conta: [tx], [id]: [tx] }, pontuais: [tx], de, ate }.
  */
-export function gastoVariavelMensal(txs, tipoConta, today, meses = 3) {
-  const mk = monthKey(today), de = addMonthKey(mk, -meses);
-  const por = new Map();   // balde ('conta' ou id do cartão) -> { mês -> total }
+export const GASTO_PONTUAL = 1000;
+export function gastoVariavelMensal(txs, tipoConta, today, { dias = 90, fixos = [] } = {}) {
+  const de = addDays(today, -dias), por = new Map(), primeira = {}, pontuais = [];
+  const parecido = (a, b) => Math.abs(Math.abs(a) - Math.abs(b)) <= Math.abs(b) * 0.1 + 0.01;
+  const despesas = fixos.filter(f => f.kind !== 'receita' && f.active !== false);
+  const cands = [];
   for (const t of txs) {
-    if (t.status === 'previsto' || !(t.amount < 0) || NAO_GASTO.has(t.category) || t.recurring_id || t.quote_id || t.project_id || t.installment) continue;
-    if (t.source === 'agenda' || t.source === 'orcamento' || /empr[eé]stimo|financiamento/i.test(t.category || '') || SALDO_ROLADO.test(t.description || '')) continue;
-    const m = monthKey(t.date);
-    if (m < de || m >= mk) continue;
+    if (t.status === 'previsto' || t.date >= today) continue;
     const k = tipoConta(t.account_id), b = k === 'conta' ? 'conta' : k === 'cartao' ? t.account_id : null;
     if (!b) continue;
-    if (!por.has(b)) por.set(b, {});
-    por.get(b)[m] = (por.get(b)[m] || 0) - t.amount;
+    if (!primeira[b] || t.date < primeira[b]) primeira[b] = t.date;
+    const cat = t.category || '';
+    if (t.date < de || NAO_GASTO.has(cat) || CATEGORIAS_OBRA.has(cat) || /empr[eé]stimo|financiamento|juros e multas|mat[eé]ria(l)? de constru/i.test(cat)) continue;
+    if (t.recurring_id || t.quote_id || t.project_id || t.installment || t.source === 'orcamento' || SALDO_ROLADO.test(t.description || '')) continue;
+    if (t.amount < 0 && despesas.some(f => f.category && f.category === cat && parecido(t.amount, f.amount))) continue;
+    cands.push({ t, b, cat });
   }
-  const mediana = o => { const v = []; for (let m = de; m < mk; m = addMonthKey(m, 1)) v.push(o[m] || 0); v.sort((a, b) => a - b);
-    const h = v.length >> 1; return round2(v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2); };
-  const out = { conta: por.has('conta') ? mediana(por.get('conta')) : 0, cartao: {} };
-  for (const [b, o] of por) if (b !== 'conta') out.cartao[b] = mediana(o);
+  for (const { t, b, cat } of cands) {
+    if (t.amount <= -GASTO_PONTUAL && !cands.some(o => o.t !== t && o.cat === cat && monthKey(o.t.date) !== monthKey(t.date) && parecido(o.t.amount, t.amount) && o.t.amount < 0)) { pontuais.push(t); continue; }
+    if (!por.has(b)) por.set(b, new Map());
+    const m = por.get(b); if (!m.has(cat)) m.set(cat, []); m.get(cat).push(t);
+  }
+  const out = { conta: 0, cartao: {}, itens: {}, pontuais, de, ate: addDays(today, -1) };
+  for (const [b, cats] of por) {
+    let total = 0; const itens = [];
+    for (const [cat, l] of cats) {
+      const gastos = l.filter(t => t.amount < 0); if (!gastos.length) continue;
+      const usados = cat ? l : gastos;   // entrada sem categoria não abate nada
+      const v = -usados.reduce((a, t) => a + Number(t.amount), 0);
+      if (v > 0) { total += v; itens.push(...usados); }
+    }
+    const n = Math.max(30, Math.min(dias, diffDays(today, primeira[b])));
+    const v = round2(total / n * 30);
+    if (b === 'conta') out.conta = v; else out.cartao[b] = v;
+    out.itens[b] = itens;
+  }
+  return out;
+}
+
+/**
+ * Reparte a estimativa mensal da conta por semana (1–7, 8–14, 15–21, 22–28, 29–fim), só nos dias depois de hoje.
+ * agendado: { 'AAAA-MM': valor } já lançado no mês (conta de luz, celular…), que sai da estimativa para não contar 2x.
+ */
+export function estimativaSemanal(mensal, today, fim, agendado = {}) {
+  const out = [];
+  if (!(mensal > 0)) return out;
+  for (let mk = monthKey(today); mk <= monthKey(fim); mk = addMonthKey(mk, 1)) {
+    const ult = parseISO(dayInMonth(mk, 31)).d, sem = [];
+    for (const [a, b] of [[1, 7], [8, 14], [15, 21], [22, 28], [29, ult]]) {
+      if (a > ult) continue;
+      let ini = dayInMonth(mk, a); const f = dayInMonth(mk, b);
+      if (ini <= today) ini = addDays(today, 1);
+      if (ini > f || f > fim) continue;
+      sem.push({ de: ini, date: f, dias: diffDays(f, ini) + 1 });
+    }
+    const nd = sem.reduce((s, x) => s + x.dias, 0), bruto = mensal * nd / ult, liquido = Math.max(0, bruto - (agendado[mk] || 0));
+    for (const s of sem) { const v = round2(liquido * s.dias / nd); if (v > 0) out.push({ ...s, amount: -v }); }
+  }
   return out;
 }
 
@@ -428,17 +472,19 @@ export function gastoVariavelMensal(txs, tipoConta, today, meses = 3) {
  * que de fato passou pela conta (lançamentos do banco). Devolve { ini, ent, sai, faturas, fim }; meses futuros = null.
  */
 export function caixaMensal(movs, saldoHoje, meses, hoje = todayISO()) {
-  const out = { ini: [], ent: [], sai: [], faturas: [], fim: [] };
+  const out = { ini: [], ent: [], sai: [], faturas: [], transf: [], fim: [] };
+  const ehTransf = t => t.category === 'Transferência';
   for (const mk of meses) {
     const f = dayInMonth(mk, 31);
     if (dayInMonth(mk, 1) > hoje) { for (const k of Object.keys(out)) out[k].push(null); continue; }
     const doMes = movs.filter(t => monthKey(t.date) === mk && t.date <= hoje);
     const depois = movs.filter(t => t.date > f && t.date <= hoje).reduce((a, t) => a + t.amount, 0);
-    const ent = round2(doMes.filter(t => t.amount > 0).reduce((a, t) => a + t.amount, 0));
-    const sai = round2(-doMes.filter(t => t.amount < 0).reduce((a, t) => a + t.amount, 0));
+    const ent = round2(doMes.filter(t => t.amount > 0 && !ehTransf(t)).reduce((a, t) => a + t.amount, 0));
+    const sai = round2(-doMes.filter(t => t.amount < 0 && !ehTransf(t)).reduce((a, t) => a + t.amount, 0));
+    const tr = round2(doMes.filter(ehTransf).reduce((a, t) => a + t.amount, 0));
     const fat = round2(-doMes.filter(t => t.amount < 0 && t.category === 'Pagamento de fatura' && !SALDO_ROLADO.test(t.description || '')).reduce((a, t) => a + t.amount, 0));
     const sf = round2(saldoHoje - depois);
-    out.fim.push(sf); out.ent.push(ent); out.sai.push(sai); out.faturas.push(fat); out.ini.push(round2(sf - ent + sai));
+    out.fim.push(sf); out.ent.push(ent); out.sai.push(sai); out.faturas.push(fat); out.transf.push(tr); out.ini.push(round2(sf - ent + sai - tr));
   }
   return out;
 }
@@ -550,20 +596,23 @@ export function fechamentoAno(txs, { ano, mesGasto, ehConta, ehCartao, catGasto,
  * Fluxo de caixa projetado. eventos: [{date, amount, description, ...}].
  * Vencidos e não pagos entram na data de hoje. No mesmo dia, saídas antes das entradas (visão conservadora).
  */
-export function cashFlow(saldoInicial, eventos, today) {
+export function cashFlow(saldoInicial, eventos, today, fim = null) {
   const ev = eventos.map(e => ({ ...e, original: e.date, atrasado: e.date < today, date: e.date < today ? today : e.date }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.amount - b.amount);
   let s = round2(saldoInicial), menor = { saldo: s, date: today };
   const meses = new Map();
+  const abrir = mk => { if (!meses.has(mk)) meses.set(mk, { mk, saldoInicial: s, entradas: 0, saidas: 0, saldoFinal: s }); return meses.get(mk); };
+  let cur = monthKey(today);
+  if (fim) abrir(cur);
   for (const e of ev) {
+    if (fim) while (cur < monthKey(e.date)) { cur = addMonthKey(cur, 1); abrir(cur); }
+    const m = abrir(monthKey(e.date));
     s = round2(s + e.amount); e.saldo = s;
     if (s < menor.saldo) menor = { saldo: s, date: e.date };
-    const mk = monthKey(e.date);
-    if (!meses.has(mk)) meses.set(mk, { mk, entradas: 0, saidas: 0, saldoFinal: s });
-    const m = meses.get(mk);
     if (e.amount > 0) m.entradas = round2(m.entradas + e.amount); else m.saidas = round2(m.saidas + e.amount);
     m.saldoFinal = s;
   }
+  if (fim) while (cur < monthKey(fim)) { cur = addMonthKey(cur, 1); abrir(cur); }
   return { eventos: ev, meses: [...meses.values()], menor, saldoFinal: s };
 }
 
