@@ -870,7 +870,7 @@ function viewFixos() {
   const ids = scopeIds(), mk = L.monthKey(L.todayISO());
   const recs = S.recurring.filter(r => ids.has(r.account_id)).sort((a, b) => a.day - b.day);
   const st = r => { const t = S.transactions.find(t => t.recurring_id === r.id && t.ref_month === mk); return !t ? '' : t.status === 'previsto' ? '<i class="b prev">previsto</i>' : '<i class="b ok">✓ este mês</i>'; };
-  const li = r => `<li data-action="rec-edit" data-id="${r.id}" class="${r.active ? '' : 'off'}"><span>dia ${r.day} · <b>${esc(r.description)}</b><br><small>${esc(accById(r.account_id)?.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(accById(r.account_id)?.owner_id)) : ''} · ${esc(r.category || '')}</small> ${st(r)}</span><b class="${r.kind === 'receita' ? 'pos' : 'neg'}">${money(r.kind === 'receita' ? r.amount : -r.amount)}</b></li>`;
+  const li = r => `<li data-action="rec-edit" data-id="${r.id}" class="${r.active ? '' : 'off'}"><span>dia ${r.day} · <b>${esc(r.description)}</b><br><small>${esc(accById(r.account_id)?.name || '')}${S.scope === 'casa' ? ' · ' + esc(memberName(accById(r.account_id)?.owner_id)) : ''} · ${esc(r.category || '')}${r.por_dia ? `<br>${esc(textoPorDia(r.por_dia, mk))}` : ''}</small> ${st(r)}</span><b class="${r.kind === 'receita' ? 'pos' : 'neg'}">${money(r.kind === 'receita' ? L.valorFixo(r, mk) : -L.valorFixo(r, mk))}</b></li>`;
   const rec = recs.filter(r => r.kind === 'receita'), desp = recs.filter(r => r.kind === 'despesa');
   // fixos com número de parcelas: viram contas a pagar mês a mês, mas aparecem aqui agrupados
   const parc = new Map();
@@ -894,8 +894,8 @@ function viewFixos() {
   const parcCard = parcs.length || emps.length ? `<section class="card"><div class="row"><h3>Parcelados</h3><b class="neg">${money(totMes)}/mês</b></div>
     <ul class="list">${emps.map(liE).join('')}${parcs.map(liP).join('')}</ul>
     <p class="small muted">${parcs.length ? 'Os parcelados cadastrados aqui também aparecem em Contas → A pagar. ' : ''}${emps.length ? 'Empréstimos marcados "banco" vêm do Open Finance e se atualizam sozinhos; cada parcela paga entra no extrato da conta.' : ''}</p></section>` : '';
-  return `<section class="card"><div class="row"><h3>Recebimentos</h3><b class="pos">${money(sum(rec.filter(r => r.active).map(r => r.amount)))}</b></div><ul class="list">${rec.map(li).join('') || '<li class="muted">Cadastre salários e outras entradas do mês.</li>'}</ul></section>
-  <section class="card"><div class="row"><h3>Gastos fixos</h3><b class="neg">${money(-sum(desp.filter(r => r.active).map(r => r.amount)))}</b></div><ul class="list">${desp.map(li).join('') || '<li class="muted">Aluguel, luz, internet, escola, assinaturas…</li>'}</ul></section>
+  return `<section class="card"><div class="row"><h3>Recebimentos</h3><b class="pos">${money(sum(rec.filter(r => r.active).map(r => L.valorFixo(r, mk))))}</b></div><ul class="list">${rec.map(li).join('') || '<li class="muted">Cadastre salários e outras entradas do mês.</li>'}</ul></section>
+  <section class="card"><div class="row"><h3>Gastos fixos</h3><b class="neg">${money(-sum(desp.filter(r => r.active).map(r => L.valorFixo(r, mk))))}</b></div><ul class="list">${desp.map(li).join('') || '<li class="muted">Aluguel, luz, internet, escola, assinaturas…</li>'}</ul></section>
   ${parcCard}
   <button class="primary block" data-action="rec-new">+ Novo fixo ou recebimento</button>`;
 }
@@ -1892,12 +1892,37 @@ function accountForm(a = {}) {
   document.querySelectorAll('[name=kind]').forEach(r => r.addEventListener('change', sync)); sync();
 }
 
+const SEM_PRES = [[1, 'Seg'], [2, 'Ter'], [3, 'Qua'], [4, 'Qui'], [5, 'Sex']];
+/** "16 dias em janeiro × R$ 18,76" do fixo calculado por dia presencial, no recebimento do mês mk. */
+function textoPorDia(p, mk) {
+  const ref = p.ref === 'mesmo' ? mk : L.addMonthKey(mk, 1), d = L.diasPresenciais(ref, p.semana, p.fora || []);
+  return `${d.dias} dia${d.dias === 1 ? '' : 's'} em ${L.monthLabel(ref).split(' ')[0]} × ${money(p.valor)}`;
+}
+/** Datas digitadas "25/01/2027, 08/02" → ISO (sem ano = a próxima vez que a data acontece). */
+function lerDatas(txt) {
+  const hoje = L.todayISO();
+  return String(txt || '').split(/[,;\s]+/).filter(Boolean).map(s => {
+    const m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/);
+    const mk = m && `${m[3] ? (m[3].length === 2 ? '20' + m[3] : m[3]) : hoje.slice(0, 4)}-${m[2].padStart(2, '0')}`;
+    if (!m || +m[2] < 1 || +m[2] > 12 || +m[1] < 1 || L.dayInMonth(mk, 31).slice(8) < +m[1]) throw new Error(`Data inválida: ${s}. Use dia/mês, separados por vírgula.`);
+    const iso = `${mk}-${m[1].padStart(2, '0')}`;
+    return !m[3] && iso.slice(0, 7) < hoje.slice(0, 7) ? `${+iso.slice(0, 4) + 1}${iso.slice(4)}` : iso;
+  });
+}
+function lerPorDia(fd) {
+  if (!fd.pdOn) return null;
+  const p = { valor: Math.abs(L.parseMoney(fd.pdValor || '0')) || 0, semana: SEM_PRES.map(d => d[0]).filter(d => fd['pd' + d]), ref: fd.pdRef, fora: lerDatas(fd.pdFora) };
+  if (!p.valor) throw new Error('Informe o valor por dia.');
+  if (!p.semana.length) throw new Error('Marque os dias em que você vai presencial.');
+  return p;
+}
 function recForm(r = {}) {
   const novo = !r.id;
   const accs = S.accounts.filter(a => !a.archived || a.id === r.account_id);
   if (novo && exigeContaPropria()) return;
   const defAcc = r.account_id || (myAccounts().find(a => a.kind === 'conta') || myAccounts()[0]).id;
-  openModal(`<h2>${novo ? 'Novo fixo' : 'Editar fixo'}</h2><form>
+  const pd = r.por_dia || null, mkAtual = L.monthKey(L.todayISO());
+  const modal = openModal(`<h2>${novo ? 'Novo fixo' : 'Editar fixo'}</h2><form>
     <div class="seg wide"><label><input type="radio" name="kind" value="despesa" ${r.kind !== 'receita' ? 'checked' : ''}>Gasto fixo</label><label><input type="radio" name="kind" value="receita" ${r.kind === 'receita' ? 'checked' : ''}>Recebimento</label></div>
     <label>Descrição<input name="desc" required value="${esc(r.description || '')}" placeholder="Ex.: Aluguel, Salário, Escola"></label>
     <div class="grid2"><label>Valor<input name="valor" inputmode="decimal" required value="${r.amount != null ? String(r.amount).replace('.', ',') : ''}"></label>
@@ -1905,6 +1930,12 @@ function recForm(r = {}) {
     ${novo ? `<div class="grid2"><label>Parcelas <small class="muted">(se houver)</small><input name="parc" type="number" min="2" max="120" inputmode="numeric" placeholder="Todo mês"></label>
     <label>1ª parcela em<input name="mes0" type="month" value="${L.monthKey(L.todayISO())}"></label></div>
     <p class="small muted parc-nota">Com parcelas, o app agenda uma por mês com o valor acima ("(1/10)", "(2/10)"…) e para na última. Vazio = repete todo mês.</p>` : ''}
+    <label class="check"><input type="checkbox" name="pdOn" ${pd ? 'checked' : ''}> Calcular por dia presencial (vale-transporte)</label>
+    <div class="pd ${pd ? '' : 'hidden'}"><label>Valor por dia<input name="pdValor" inputmode="decimal" value="${pd ? String(pd.valor).replace('.', ',') : ''}" placeholder="0,00"></label>
+      <p class="small muted">Dias em que vai presencial</p><div class="pd-sem">${SEM_PRES.map(([d, n]) => `<label class="check"><input type="checkbox" name="pd${d}" ${!pd || pd.semana.includes(d) ? 'checked' : ''}>${n}</label>`).join('')}</div>
+      <label>O valor recebido cobre<select name="pdRef"><option value="seguinte">os dias do mês seguinte (adiantado)</option><option value="mesmo" ${pd?.ref === 'mesmo' ? 'selected' : ''}>os dias do próprio mês</option></select></label>
+      <label>Outros dias sem ir <small class="muted">(férias, Carnaval, feriado da cidade)</small><input name="pdFora" value="${(pd?.fora || []).map(d => d.split('-').reverse().join('/')).join(', ')}" placeholder="Ex.: 08/02, 09/02"></label>
+      <p class="small pd-previa"></p></div>
     <label>Conta / cartão (de quem é)<select name="acc">${accOptions(defAcc, accs)}</select></label>
     <label>Categoria${catSelect({ value: r.category || '', tipo: r.kind === 'receita' ? 'receita' : 'gasto' })}</label>
     <label class="check"><input type="checkbox" name="active" ${r.active !== false ? 'checked' : ''}> Ativo</label>
@@ -1916,8 +1947,10 @@ function recForm(r = {}) {
       for (const p of S.transactions.filter(t => t.recurring_id === r.id && t.status === 'previsto' && t.ref_month >= L.monthKey(L.todayISO()))) await db.remove('transactions', p.id);
       await db.remove('recurring', r.id); return;
     }
-    const row = { kind: fd.kind, description: fd.desc.trim(), amount: Math.abs(L.parseMoney(fd.valor)), day: parseInt(fd.day, 10),
+    const porDia = lerPorDia(fd);
+    const row = { kind: fd.kind, description: fd.desc.trim(), amount: porDia ? L.valorFixo({ por_dia: porDia }, mkAtual) : Math.abs(L.parseMoney(fd.valor)), day: parseInt(fd.day, 10),
       account_id: fd.acc, category: fd.cat.trim() || (fd.kind === 'receita' ? 'Salário' : null), active: !!fd.active };
+    if (porDia || pd) row.por_dia = porDia;
     const n = parseInt(fd.parc || '0', 10);
     if (novo && n >= 2) {
       if (!row.amount) throw new Error('Informe o valor da parcela.');
@@ -1933,6 +1966,19 @@ function recForm(r = {}) {
     }
     await reload(); await ensureRecurring();
   });
+  // prévia: quantos dias, quais feriados saíram e o valor dos próximos meses
+  const f = modal.querySelector('form'), previa = () => {
+    const on = f.elements.pdOn.checked, cx = f.querySelector('.pd'), out = f.querySelector('.pd-previa');
+    cx.classList.toggle('hidden', !on); f.elements.valor.readOnly = on;
+    if (!on) return;
+    try {
+      const p = lerPorDia(Object.fromEntries(new FormData(f)));
+      f.elements.valor.value = String(L.valorFixo({ por_dia: p }, mkAtual).toFixed(2)).replace('.', ',');
+      out.innerHTML = [0, 1, 2, 3].map(i => { const mk = L.addMonthKey(mkAtual, i), ds = L.diasPresenciais(p.ref === 'mesmo' ? mk : L.addMonthKey(mk, 1), p.semana, p.fora).descontados;
+        return `Recebe em <b>${L.monthLabel(mk).split(' ')[0]}</b>: ${textoPorDia(p, mk)} = <b>${money(L.valorFixo({ por_dia: p }, mk))}</b>${ds.length ? ` <span class="muted">(sem ${ds.map(x => `${L.fmtDate(x.date)} ${esc(x.nome)}`).join(', ')})</span>` : ''}`; }).join('<br>');
+    } catch (e) { out.textContent = e.message; }
+  };
+  f.addEventListener('input', previa); previa();
 }
 
 function payForm(card, key) {

@@ -329,6 +329,9 @@ input[type=month] { display: flex; align-items: center; text-align: left; }
 input[type=month]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 input[type=month]::-webkit-calendar-picker-indicator { filter: invert(.7); opacity: .8; }
 .parc-nota { margin: -.35rem 0 .8rem; }
+.pd { border: 1px solid var(--line); border-radius: 12px; padding: .8rem; margin-bottom: .8rem; }
+.pd-sem { display: flex; flex-wrap: wrap; gap: .3rem .9rem; margin-bottom: .6rem; }
+.pd-sem label.check { gap: .35rem; margin: 0; }
 .dup-fixo .par { border-top: 1px solid var(--line, #22304a); padding: .5rem 0; }
 .dup-fixo .par .txlist, .dup-fixo .par > .tx { list-style: none; }
 .mes-mini { display: flex; gap: .3rem; flex: none; }

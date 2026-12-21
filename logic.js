@@ -222,12 +222,49 @@ export function planImport(rows, txs, accountId, rules) {
 }
 
 // ---------- gastos fixos e recebimentos ----------
+/** Domingo de Páscoa (calendário gregoriano). */
+function pascoa(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = b >> 2, e = b % 4, g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - d - g + 15) % 30;
+  const i = c >> 2, k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;
+  return toISO(y, Math.floor(n / 31), n % 31 + 1);
+}
+/** Feriados do ano: nacionais, Corpus Christi e 9 de julho (SP). Carnaval e municipais não entram (vão em "outros dias"). */
+export function feriados(y) {
+  const p = pascoa(y);
+  return new Map([['01-01', 'Ano Novo'], ['04-21', 'Tiradentes'], ['05-01', 'Dia do Trabalho'], ['07-09', 'Revolução de 1932 (SP)'], ['09-07', 'Independência'], ['10-12', 'N. Sra. Aparecida'],
+    ['11-02', 'Finados'], ['11-15', 'Proclamação da República'], ['11-20', 'Consciência Negra'], ['12-25', 'Natal']].map(([d, n]) => [`${y}-${d}`, n])
+    .concat([[addDays(p, -2), 'Sexta-feira Santa'], [addDays(p, 60), 'Corpus Christi']]));
+}
+/**
+ * Dias presenciais de um mês: os dias da semana escolhidos (0 = dom … 6 = sáb), menos feriados e `fora` (datas ISO).
+ * Devolve { dias, descontados: [{ date, nome }] } (só o que caiu num dia presencial).
+ */
+export function diasPresenciais(mk, semana, fora = []) {
+  const { y, m } = parseISO(mk + '-01'), fer = feriados(y), out = { dias: 0, descontados: [] };
+  for (let d = 1; d <= daysInMonth(y, m); d++) {
+    const iso = toISO(y, m, d);
+    if (!semana.includes(new Date(Date.UTC(y, m - 1, d)).getUTCDay())) continue;
+    if (fer.has(iso)) out.descontados.push({ date: iso, nome: fer.get(iso) });
+    else if (fora.includes(iso)) out.descontados.push({ date: iso, nome: 'dia sem ir' });
+    else out.dias++;
+  }
+  return out;
+}
+/**
+ * Valor do fixo no mês mk. Com `por_dia` ({ valor, semana, ref: 'seguinte' | 'mesmo', fora }) = dias presenciais × valor do dia,
+ * contando os dias do mês seguinte (vale pago adiantado) ou do próprio mês.
+ */
+export function valorFixo(r, mk) {
+  const p = r.por_dia;
+  if (!p?.valor) return Math.abs(r.amount);
+  return round2(diasPresenciais(p.ref === 'mesmo' ? mk : addMonthKey(mk, 1), p.semana || [], p.fora || []).dias * p.valor);
+}
 export function recurringToCreate(recs, txs, mk) {
   const have = new Set(txs.filter(t => t.recurring_id && t.ref_month === mk).map(t => t.recurring_id));
-  return recs.filter(r => r.active && r.account_id && !have.has(r.id)).map(r => ({
+  return recs.filter(r => r.active && r.account_id && !have.has(r.id) && !(r.por_dia && !valorFixo(r, mk))).map(r => ({
     account_id: r.account_id, date: dayInMonth(mk, r.day), description: r.description,
     merchant_key: merchantKey(r.description),
-    amount: r.kind === 'receita' ? Math.abs(r.amount) : -Math.abs(r.amount),
+    amount: r.kind === 'receita' ? valorFixo(r, mk) : -valorFixo(r, mk),
     category: r.category || null, status: 'previsto', source: 'fixo', recurring_id: r.id, ref_month: mk,
   }));
 }

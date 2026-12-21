@@ -25,7 +25,7 @@ create table if not exists accounts (
   household_id uuid not null references households(id) on delete cascade,
   owner_id uuid not null references members(id),
   name text not null,
-  kind text not null check (kind in ('conta', 'cartao', 'beneficio')),
+  kind text not null check (kind in ('conta', 'cartao')),
   initial_balance numeric(14,2) not null default 0,
   closing_day int check (closing_day between 1 and 31),
   due_day int check (due_day between 1 and 31),
@@ -44,6 +44,7 @@ create table if not exists recurring (
   kind text not null default 'despesa' check (kind in ('despesa', 'receita')),
   category text,
   active boolean not null default true,
+  por_dia jsonb,   -- valor calculado por dia presencial: { valor, semana, ref, fora }
   created_at timestamptz not null default now()
 );
 
@@ -565,10 +566,8 @@ language plpgsql security definer set search_path = public as $$
 declare k text; v text;
 begin
   for k, v in select * from jsonb_each_text(coalesce(p_map, '{}'::jsonb)) loop
-    if v is not null and v <> '' and v <> 'ignorar' then
-      if not exists (select 1 from accounts where id::text = v and owner_id = auth.uid()) then
-        raise exception 'conta inválida no vínculo';
-      end if;
+    if v is not null and v <> '' and not exists (select 1 from accounts where id = v::uuid and owner_id = auth.uid()) then
+      raise exception 'conta inválida no vínculo';
     end if;
   end loop;
   update pluggy_links set account_map = coalesce(p_map, '{}'::jsonb) where member_id = auth.uid();
@@ -655,25 +654,3 @@ grant select, insert, update, delete on categories to authenticated;
 do $$ begin
   alter publication supabase_realtime add table categories;
 exception when duplicate_object then null; when undefined_object then null; end $$;
--- Empréstimos vindos do Open Finance (situação de cada contrato). A função pluggy-sync grava; o app só lê.
-create table if not exists loans (
-  id uuid primary key default gen_random_uuid(),
-  household_id uuid not null references households(id) on delete cascade,
-  owner_id uuid not null references members(id) on delete cascade,
-  external_id text not null unique,
-  nome text not null,
-  contrato numeric(14,2),
-  saldo numeric(14,2),        -- saldo devedor (quitação hoje)
-  restante numeric(14,2),     -- soma das parcelas que faltam
-  parcela numeric(14,2),      -- valor da próxima parcela
-  pagas int not null default 0,
-  total int,
-  atrasadas int not null default 0,
-  proxima date,
-  fim date,
-  atualizado timestamptz not null default now()
-);
-alter table loans enable row level security;
-drop policy if exists loans_sel on loans;
-create policy loans_sel on loans for select using (household_id = my_household());
-grant select on loans to authenticated;
