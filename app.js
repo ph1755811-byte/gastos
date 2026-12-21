@@ -1,6 +1,7 @@
 import { createDB, isDemo } from './db.js';
 import * as L from './logic.js';
 import { seedDemo } from './demo.js';
+import { tabelaPDF } from './pdf.js';
 import { iconeTx, iconeConta, iconeCategoria } from './icones.js';
 
 const S = { busca: '', fCat: '', fAcc: '', view: 'inicio', scope: 'casa', fTipo: '', month: L.monthKey(L.todayISO()), owner: 'todos', cardInv: {}, alertSeen: null, agenda: 'pagar', fluxoMeses: 3, obra: null, projects: [], quotes: [], budgets: [], categories: [], quote: null, orcObra: 'todas', inicioMes: L.monthKey(L.todayISO()), ocultar: !!localStorage.getItem('ocultar-valores'), concFiltro: 'todos', concRecolhido: !!localStorage.getItem('conc-recolhido'), benRecolhido: !!localStorage.getItem('ben-recolhido'), concAbertos: new Set() };
@@ -990,6 +991,27 @@ function viewFechamento() {
   <section class="card fech"><div class="fech-wrap"><table class="fech-tbl"><thead>${cabec}</thead><tbody>${corpo}</tbody></table></div>
     <p class="small muted">Valores em R$. ${f.meses.includes(mkHoje) ? '* mês em andamento. ' : ''}Receitas: entradas nas contas pela data (sem transferências entre contas, resgates e pagamento de fatura). Custos: saídas das contas por categoria, mais a <b>fatura do cartão paga no mês</b> (as compras do cartão não aparecem separadas). Estornos abatem a categoria. Receita só conta quando o dinheiro entra no banco; provisão (mesmo marcada como recebida à mão) aparece à parte, só para ver. Empréstimo recebido não é receita: fica fora do resultado. Transferências ficam fora do resultado: "entre as contas da casa" é o que saiu de uma conta e entrou na outra (ex.: para pagar o cartão, que já conta na fatura); "outras pessoas" é para revisar — toque num nome para ver e reclassificar no Extrato. Saldo das contas: o saldo real no início do mês (pelo banco) mais o resultado do mês. Transferências ficam no fim, só para visualização. Toque numa categoria para abrir ou fechar o detalhe. Regime de caixa: por isso os custos aqui podem diferir da Início, que mostra o cartão pelas compras do mês.</p></section>`
     : `<section class="card muted">Sem lançamentos em ${ano}.</section>`}`;
+}
+
+/** Gera o PDF do Fechamento a partir da tabela da tela. No celular abre o menu de compartilhar; no computador baixa. */
+async function exportarFechamento() {
+  const tbl = document.querySelector('.fech-tbl'); if (!tbl) return;
+  const ano = S.fechAno || L.todayISO().slice(0, 4), nome = `Fechamento ${ano}`;
+  const txt = el => el.textContent.replace(/[▾▸⇄]/g, '').replace(/\s+/g, ' ').trim();
+  const VERM = [.69, 0, .13], VERDE = [.11, .37, .13], CINZA = [.27, .27, .27];
+  const linhas = [...tbl.tBodies[0].rows].map(tr => { const c = tr.classList, det = c.contains('det'), res = c.contains('res');
+    return { negrito: c.contains('grp') || res, recuo: det ? 16 : c.contains('sub') ? 8 : 0, tam: det ? 6.8 : 7.5, cor: det || c.contains('pct') ? CINZA : null,
+      fundo: res ? [.87, .9, .83] : c.contains('grp') ? [.91, .93, .88] : null, risco: res ? [.33, .42, .18] : null, antes: c.contains('sep') ? 10 : 0,
+      cels: [...tr.cells].map((td, i) => { const t = txt(td); return { t: !i && det && !c.contains('info') ? t.replace(/(^|\s)(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : t,
+        cor: i && td.classList.contains('neg') ? VERM : i && td.classList.contains('pos') ? VERDE : null }; }) }; });
+  const nota = (document.querySelector('.fech > p')?.textContent || '').replace(/ — toque num nome[^.]*\./, '.').replace(/Toque numa categoria[^.]*\. ?/, '');
+  const bytes = tabelaPDF({ titulo: nome, sub: document.querySelector('.print-only p')?.textContent || '', cab: [...tbl.tHead.rows[0].cells].map(txt), linhas, nota });
+  const arq = new File([bytes], `${nome}.pdf`, { type: 'application/pdf' });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [arq] })) {
+    try { await navigator.share({ files: [arq] }); return; } catch (e) { if (e.name === 'AbortError') return; }   // fechou o menu: nada a fazer
+  }
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(arq), download: arq.name });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
 function viewMais() {
@@ -2154,8 +2176,7 @@ function onClick(e) {
     case 'kpi': kpiModal(v); break;
     case 'saldo-contas': saldoContasModal(); break;
     case 'fechamento': S.view = 'fechamento'; render(); scrollTo(0, 0); break;
-    case 'fech-pdf': { const t = document.title; document.title = `Fechamento ${S.fechAno || L.todayISO().slice(0, 4)}`;
-      document.body.classList.add('imprimindo'); setTimeout(() => { window.print(); setTimeout(() => { document.body.classList.remove('imprimindo'); document.title = t; }, 500); }, 50); break; }
+    case 'fech-pdf': return exportarFechamento();
     case 'fech-toggle': { const st = new Set(S.fechFechadas || []); st.has(v) ? st.delete(v) : st.add(v); S.fechFechadas = [...st]; const y = scrollY, x = $('.fech-wrap')?.scrollLeft; render(); scrollTo(0, y); const w2 = $('.fech-wrap'); if (w2 && x != null) w2.scrollLeft = x; break; }
     case 'fech-todas': S.fechFechadas = v === 'abrir' ? [] : null; if (v !== 'abrir') { const c = document.querySelectorAll('[data-action=fech-toggle]'); S.fechFechadas = [...c].map(e => e.dataset.v); } render(); break;
     case 'fech-ir': { // despesa do Fechamento → Extrato daquele mês, já filtrado no lançamento
